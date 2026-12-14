@@ -1,0 +1,139 @@
+// ===== SIM-CORE (física del descenso de Starship) =====
+// Ejes: x = este, y = arriba, z = sur. Pad en el origen. Unidades SI.
+const SIM_AIM = { x: -145, v: 0 };
+const SIM = (() => {
+  const G = 9.81, M = 115000, TMAX = 2.3e6, TMIN = 0.40;
+  const D = 9, L = 50.3, DEG = Math.PI / 180;
+  const PAD = { x: 0, z: 0, y: 0.15 };
+  const H_IGN = 470;          // altura de encendido (base de la nave)
+  const FLIP_T = 4.8;         // duración del giro [s]
+  const rho = h => 1.225 * Math.exp(-Math.max(h, 0) / 8500);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const ss = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+
+  function create(h0 = 6000) {
+    return {
+      t: 0, phase: 0, x: 2000, y: h0, z: -120, vx: -40, vy: -128, vz: 3,
+      pitch: 90, side: 0, nEng: 0, thr: 0, flipT: 0, landedT: 0,
+      flap: 0, tdV: 0, ign: [0, 0, 0], maxQ: 0, events: []
+    };
+  }
+  // Salta al tramo final de caída (≈ 20 s antes del giro)
+  // Avanza la simulación completa hasta 2400 m (≈ 20 s antes del giro)
+  function nearFlip(S, hTarget = 2400) {
+    Object.assign(S, create());
+    while (S.y > hTarget) step(S, 1 / 60);
+    S.events.length = 0;
+    return S;
+  }
+  function bodyAxis(S) {
+    const p = S.pitch * DEG, s = S.side;
+    return [Math.sin(p), Math.cos(p) * Math.cos(s), Math.cos(p) * Math.sin(s)];
+  }
+  function step(S, dt) {
+    if (S.phase === 3) { S.landedT += dt; S.t += dt; S.thr = 0; S.nEng = 0; return; }
+    S.t += dt;
+    const h = S.y - PAD.y;
+    let [bx, by, bz] = bodyAxis(S);
+    // --- aerodinámica
+    const v = Math.hypot(S.vx, S.vy, S.vz);
+    let fx = 0, fy = -M * G, fz = 0;
+    if (v > 0.01) {
+      const cosA = (S.vx * bx + S.vy * by + S.vz * bz) / v;
+      const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+      const CdA = 0.55 * D * L * 0.85 * sinA + 0.6 * Math.PI * (D / 2) ** 2 * Math.abs(cosA);
+      const q = 0.5 * rho(S.y) * v * v;
+      S.maxQ = Math.max(S.maxQ, q);
+      fx -= q * CdA * S.vx / v; fy -= q * CdA * S.vy / v; fz -= q * CdA * S.vz / v;
+    }
+    let T = 0;
+    if (S.phase === 0) {
+      // Caída panza abajo; los flaps dan sustentación lateral limitada
+      // punto de mira: el giro empuja hacia +x, así que se llega con velocidad hacia el pad
+      const aim = SIM_AIM.x, vAim = SIM_AIM.v;
+      const tgo = Math.max((h - H_IGN) / Math.max(-S.vy, 20), 3);
+      const vxDes = clamp((PAD.x + aim - S.x) / tgo, -70, 20) + (tgo < 8 ? vAim * (1 - tgo / 8) * 0 : 0);
+      const vzDes = clamp((PAD.z - S.z) / tgo, -30, 30);
+      let ax = 0.6 * (vxDes - S.vx) - fx / M;
+      let az = 0.6 * (vzDes - S.vz) - fz / M;
+      const am = Math.hypot(ax, az), lim = 6.0;
+      if (am > lim) { ax *= lim / am; az *= lim / am; }
+      fx += M * ax; fz += M * az;
+      S.pitch += (90 - ax * 2.5 - S.pitch) * Math.min(1, dt * 1.5);
+      S.side += (-az * 0.02 - S.side) * Math.min(1, dt * 1.5);
+      S.flap = ax;
+      if (h <= H_IGN) { S.phase = 1; S.flipT = 0; S.events.push(['ign', S.t]); }
+    } else if (S.phase === 1 || S.phase === 2) {
+      const hh = Math.max(h, 0);
+      // perfil de velocidad vertical deseada (quemado de aterrizaje)
+      const AP = 2.4, sq = Math.sqrt(2 * AP * hh);
+      const vdes = -(0.7 + sq);
+      const ff = Math.min(AP * Math.max(-S.vy, 0) / Math.max(sq, 1.2), 12);
+      const ay = Math.max(G + ff + 2.6 * (vdes - S.vy), 0.3);
+      let ax = 0, az = 0;
+      if (S.phase === 1) {
+        // Giro: los Raptor encienden y la nave rota de panza a vertical con sobrepaso
+        S.flipT += dt;
+        const ft = S.flipT, p0 = 90, ov = -9, t1 = 3.3;
+        if (ft < t1) S.pitch = p0 + (ov - p0) * ss(ft / t1);
+        else S.pitch = ov * (1 - ss((ft - t1) / (FLIP_T - t1)));
+        S.side *= (1 - dt);
+        const byNow = Math.max(Math.cos(S.pitch * DEG), 0.25);
+        let Treq = M * ay / byNow;
+        if (ft < 1.2) { S.nEng = 3; Treq = 3 * TMIN * TMAX; }
+        else {
+          let n = clamp(Math.ceil(Treq / (0.95 * TMAX)), 1, 3);
+          if (n < S.nEng) { S.events.push(['eng' + n, S.t]); S.nEng = n; }
+        }
+        // el empuje no debe acelerar la nave lateralmente más de lo necesario para frenar su deriva
+        const sp = Math.abs(Math.sin(S.pitch * DEG));
+        const hvAlong = S.vx;                       // el empuje empuja hacia +x mientras está inclinada
+        const aHmax = Math.max(0, -hvAlong) * 0.9 + 2.5;
+        if (sp > 0.05) Treq = Math.min(Treq, M * aHmax / sp);
+        S.thr = clamp(Treq / (S.nEng * TMAX), TMIN, 1);
+        if (ft < 0.5) S.thr = TMIN + (S.thr - TMIN) * ft / 0.5; // arranque
+        T = S.nEng * S.thr * TMAX;
+        if (ft >= FLIP_T) { S.phase = 2; S.events.push(['flipEnd', S.t]); }
+      } else {
+        const kp = 0.12, kd = 0.8;
+        ax = kp * (PAD.x - S.x) - kd * S.vx;
+        az = kp * (PAD.z - S.z) - kd * S.vz;
+        const hlim = hh < 6 ? 0.5 : 3.5;
+        const am = Math.hypot(ax, az);
+        if (am > hlim) { ax *= hlim / am; az *= hlim / am; }
+        const axN = ax - fx / M, ayN = ay - (fy / M + G), azN = az - fz / M;
+        const tmax = (3 + 17 * Math.min(1, hh / 130)) * DEG;  // casi vertical cerca del suelo
+        const tilt = Math.atan2(Math.hypot(axN, azN), Math.max(ayN, 0.3));
+        const k = tilt > tmax ? Math.tan(tmax) / Math.tan(tilt) : 1;
+        const dX = axN * k, dZ = azN * k, dY = Math.max(ayN, 0.3);
+        const pDes = Math.atan2(dX, Math.hypot(dY, dZ)) / DEG;
+        const sDes = Math.atan2(dZ, dY);
+        const rl = 20 * dt;
+        S.pitch += clamp(pDes - S.pitch, -rl, rl);
+        S.side += clamp(sDes - S.side, -rl * DEG, rl * DEG);
+        const Treq = M * Math.hypot(dX, dY, dZ);
+        let n = clamp(Math.ceil(Treq / (0.95 * TMAX)), 1, 3);
+        if (n < S.nEng) { S.events.push(['eng' + n, S.t]); S.nEng = n; }
+        else if (n > S.nEng && Treq > S.nEng * TMAX) S.nEng = n;
+        S.thr = clamp(Treq / (S.nEng * TMAX), TMIN, 1);
+        T = S.nEng * S.thr * TMAX;
+      }
+    }
+    if (T > 0) {
+      [bx, by, bz] = bodyAxis(S);
+      fx += T * bx; fy += T * by; fz += T * bz;
+    }
+    S.vx += fx / M * dt; S.vy += fy / M * dt; S.vz += fz / M * dt;
+    S.x += S.vx * dt; S.y += S.vy * dt; S.z += S.vz * dt;
+    const gnd = Math.hypot(S.x - PAD.x, S.z - PAD.z) < 26 ? PAD.y : 0;
+    if (S.y <= gnd) {
+      S.tdV = Math.hypot(S.vx, S.vy, S.vz);
+      S.y = gnd; S.vx = S.vy = S.vz = 0; S.phase = 3; S.nEng = 0; S.thr = 0;
+      S.pitch = 0; S.side = 0;
+      S.events.push(['touchdown', S.t]);
+    }
+  }
+  return { create, nearFlip, step, bodyAxis, PAD, H_IGN, M, TMAX, L, D, G };
+})();
+// ===== FIN SIM-CORE =====
+if (typeof module !== 'undefined') module.exports = { SIM, SIM_AIM };

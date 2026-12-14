@@ -142,7 +142,8 @@ function makeNoiseTex(size, amp, seed = 0, base = 128) {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-let terrain;
+let terrain, scrubMesh;
+const WMASK = {}, farStrips = [];
 {
   const N = 300, R = 9000, a = 0.14;
   const map = (u, c) => c + R * Math.sign(u) * (a * Math.abs(u) + (1 - a) * Math.abs(u) ** 3);
@@ -151,9 +152,13 @@ let terrain;
   for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
     const k = j * (N + 1) + i;
     const x = map(i / N * 2 - 1, 450), z = map(j / N * 2 - 1, -150);
-    const h = terrainH(x, z);
-    pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
-    terrainColor(x, z, h, tmp); col[k * 3] = tmp[0]; col[k * 3 + 1] = tmp[1]; col[k * 3 + 2] = tmp[2];
+    let h = terrainH(x, z);
+    // borde de la grilla: se funde con la tierra lejana (solo tierra adentro)
+    const edge = sstep(0.72, 0.985, Math.max(Math.abs(x - 450), Math.abs(z + 150)) / R) * sstep(300, 600, coastX(z) - x);
+    h = lerp(h, 0.45, edge);
+    terrainColor(x, z, h, tmp);
+    tmp[0] = lerp(tmp[0], 0.56, edge); tmp[1] = lerp(tmp[1], 0.54, edge); tmp[2] = lerp(tmp[2], 0.42, edge);
+    pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z; col[k * 3] = tmp[0]; col[k * 3 + 1] = tmp[1]; col[k * 3 + 2] = tmp[2];
     uv[k * 2] = x / 6; uv[k * 2 + 1] = z / 6;
   }
   const idx = new Uint32Array(N * N * 6); let p = 0;
@@ -169,15 +174,64 @@ let terrain;
   geo.computeVertexNormals();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: makeNoiseTex(256, 22, 1, 228) });
   terrain = new THREE.Mesh(geo, mat); terrain.receiveShadow = true;
+  terrain.userData.orig = { pos: pos.slice(), col: col.slice() };
   scene.add(terrain);
+}
+// mapa de normales de olas, periódico (suma de ondas con frecuencias enteras → se repite sin costuras)
+function makeWaterNormal(size) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'), im = g.createImageData(size, size);
+  const W = []; for (let k = 0; k < 14; k++) { const a = Math.random() * Math.PI * 2, f = 1 + Math.floor(Math.random() * 6); W.push([Math.round(Math.cos(a) * f), Math.round(Math.sin(a) * f) || 1, 1 / (1 + f), Math.random() * 6.28]); }
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    let dx = 0, dy = 0; const u = x / size * Math.PI * 2, v = y / size * Math.PI * 2;
+    for (const [kx, ky, A, ph] of W) { const cs = Math.cos(kx * u + ky * v + ph) * A; dx += cs * kx; dy += cs * ky; }
+    const n = new THREE.Vector3(-dx * 0.12, -dy * 0.12, 1).normalize(), i = (y * size + x) * 4;
+    im.data[i] = (n.x * 0.5 + 0.5) * 255; im.data[i + 1] = (n.y * 0.5 + 0.5) * 255; im.data[i + 2] = (n.z * 0.5 + 0.5) * 255; im.data[i + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 // Mar del Golfo y lagunas (un solo plano de agua)
 const water = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), new THREE.MeshStandardMaterial({
-  color: 0x2a5560, roughness: 0.22, metalness: 0.0, envMapIntensity: 0.7, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 8, normalMap: makeNoiseTex(256, 90, 9), normalScale: new THREE.Vector2(0.35, 0.35)
+  color: 0x2a5560, roughness: 0.38, metalness: 0.0, envMapIntensity: 0.7, normalMap: makeWaterNormal(256), normalScale: new THREE.Vector2(0.35, 0.35)
 }));
 water.material.normalMap.colorSpace = THREE.NoColorSpace;
-water.material.normalMap.repeat.set(2500, 2500);
+water.material.normalMap.repeat.set(450, 450); water.material.normalMap.anisotropy = 4;
 water.rotation.x = -Math.PI / 2; water.position.y = -1.2;
+// Máscara de tierra: el agua no se dibuja donde el terreno está por encima del nivel del mar.
+// Evita que el océano "pinche" a través de la tierra por falta de precisión de profundidad vista desde lo alto.
+{
+  const N = 512, X0 = -8550, X1 = 9450, Z0 = -9150, Z1 = 8850;
+  const data = new Uint8Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = X0 + (i + 0.5) / N * (X1 - X0), z = Z0 + (j + 0.5) / N * (Z1 - Z0);
+    data[j * N + i] = terrainH(x, z) > -0.75 ? 255 : 0;
+  }
+  const maskTex = new THREE.DataTexture(data, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+  WMASK.tex = maskTex; WMASK.data = data; WMASK.orig = data.slice(); Object.assign(WMASK, { N, X0, X1, Z0, Z1 });
+  maskTex.magFilter = THREE.LinearFilter; maskTex.minFilter = THREE.LinearFilter; maskTex.needsUpdate = true;
+  water.material.onBeforeCompile = (sh) => {
+    sh.uniforms.uMask = { value: maskTex };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ; uniform sampler2D uMask;')
+      .replace('void main() {', `void main() {
+  vec2 muv = vec2((vWXZ.x - (${X0}.0)) / ${X1 - X0}.0, (vWXZ.y - (${Z0}.0)) / ${Z1 - Z0}.0);
+  bool inside = muv.x > 0.0 && muv.x < 1.0 && muv.y > 0.0 && muv.y < 1.0;
+  if (inside && texture2D(uMask, muv).r > 0.5) discard;
+  if (!inside && vWXZ.x < 1250.0) discard;`);
+  };
+  // tierra lejana fuera de la grilla del terreno (oeste, norte y sur), para que el horizonte sea continuo
+  const farMat = new THREE.MeshLambertMaterial({ color: new THREE.Color().setRGB(0.56, 0.54, 0.42), map: makeNoiseTex(256, 22, 7, 228) });
+  farMat.map.repeat.set(400, 400);
+  const strip = (x0, x1, z0, z1) => {
+    farStrips.push(null);
+    const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0); g.rotateX(-Math.PI / 2); g.translate((x0 + x1) / 2, 0.45, (z0 + z1) / 2);
+    const m = new THREE.Mesh(g, farMat); m.receiveShadow = false; scene.add(m); farStrips[farStrips.length - 1] = m;
+  };
+  strip(-40000, X0 + 2, -40000, 40000);          // oeste
+  strip(X0, 1250, -40000, Z0 + 2);               // norte
+  strip(X0, 1250, Z1 - 2, 40000);                // sur
+}
 scene.add(water);
 // Rompiente: franja de espuma sobre la costa
 {
@@ -214,7 +268,7 @@ scene.add(water);
     c.setHSL(0.17 + Math.random() * 0.06, 0.25 + Math.random() * 0.15, 0.22 + Math.random() * 0.12); im.setColorAt(k, c);
     k++;
   }
-  im.count = k; scene.add(im);
+  im.count = k; scene.add(im); scrubMesh = im;
 }
 
 // ---------------------------------------------------------------- materiales comunes

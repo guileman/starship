@@ -210,58 +210,93 @@ function updateParticles(dt) {
 function clearParticles() { pMax.fill(0); pAlpha.fill(0); pSize.fill(0); }
 
 // ---------------------------------------------------------------- sonido (retardo físico, estampido sónico)
-const audio = { ctx: null, on: true, vol: 0.8, delayOn: true };
+// Cadena por vehículo: ruido marrón (rugido) + sub-graves + crepitar → saturación → retardo (d/343) → aire → distancia → paneo → master
+const audio = { ctx: null, on: true, vol: 0.8, delayOn: true, shake: 0 };
 function initAudio() {
   if (audio.ctx) { audio.ctx.resume?.(); return; }
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
-  const len = ctx.sampleRate * 4, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
-  let last = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5 + w * 0.12; }
-  const crackBuf = ctx.createBuffer(1, len, ctx.sampleRate), cd = crackBuf.getChannelData(0);
-  for (let i = 0; i < len; i++) cd[i] = (Math.random() < 0.004 ? (Math.random() * 2 - 1) : 0) + (Math.random() * 2 - 1) * 0.05;
-  const master = ctx.createGain(); master.gain.value = audio.vol; master.connect(ctx.destination);
+  const sr = ctx.sampleRate, len = sr * 4;
+  const mkBuf = (fill) => { const b = ctx.createBuffer(1, len, sr); fill(b.getChannelData(0)); return b; };
+  const brown = mkBuf(d => { let l = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; l = (l + 0.02 * w) / 1.02; d[i] = l * 3.5 + w * 0.1; } });
+  const crackle = mkBuf(d => { for (let i = 0; i < len; i++) { const p = Math.random(); d[i] = (p < 0.006 ? (Math.random() * 2 - 1) * (0.6 + Math.random()) : 0) + (Math.random() * 2 - 1) * 0.04; } });
+  const sat = (k) => { const ws = ctx.createWaveShaper(), n = 2048, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); } ws.curve = c; ws.oversample = '2x'; return ws; };
+  // master: compresor + limitador suave para que suene fuerte sin romper
+  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -20; comp.knee.value = 8; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.25;
+  const master = ctx.createGain(); master.gain.value = audio.vol * 1.6;
+  const post = ctx.createGain(); post.gain.value = 1.8;
+  master.connect(comp).connect(post).connect(sat(1.3)).connect(ctx.destination);
   const voice = (lpHz) => {
-    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-    const crack = ctx.createBufferSource(); crack.buffer = crackBuf; crack.loop = true;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = lpHz; lp.Q.value = 0.4;
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.6;
-    const g = ctx.createGain(); g.gain.value = 0; const cg = ctx.createGain(); cg.gain.value = 0;
+    const src = ctx.createBufferSource(); src.buffer = brown; src.loop = true;
+    const sub = ctx.createBufferSource(); sub.buffer = brown; sub.loop = true; sub.playbackRate.value = 0.37;
+    const crack = ctx.createBufferSource(); crack.buffer = crackle; crack.loop = true;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = lpHz; lp.Q.value = 0.5;
+    const subLp = ctx.createBiquadFilter(); subLp.type = 'lowpass'; subLp.frequency.value = 70;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 0.5;
+    const g = ctx.createGain(), sg = ctx.createGain(), cg = ctx.createGain(); g.gain.value = sg.gain.value = cg.gain.value = 0;
+    const mix = ctx.createGain(); const drive = sat(2.6);
+    src.connect(lp).connect(g).connect(mix); sub.connect(subLp).connect(sg).connect(mix); crack.connect(bp).connect(cg).connect(mix);
     const delay = ctx.createDelay(60); delay.delayTime.value = 10;
-    const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 3000;
+    const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 4000;
     const dist = ctx.createGain(); dist.gain.value = 0;
-    src.connect(lp).connect(g).connect(delay); crack.connect(bp).connect(cg).connect(delay);
-    delay.connect(air).connect(dist).connect(master);
-    src.start(); crack.start();
-    return { g, cg, delay, air, dist };
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+    mix.connect(drive).connect(delay).connect(air).connect(dist).connect(pan).connect(master);
+    src.start(); sub.start(); crack.start();
+    return { g, sg, cg, delay, air, dist, pan, level: 0 };
   };
-  const wind = ctx.createBufferSource(); wind.buffer = buf; wind.loop = true; wind.playbackRate.value = 0.5;
+  const wind = ctx.createBufferSource(); wind.buffer = brown; wind.loop = true; wind.playbackRate.value = 0.5;
   const wlp = ctx.createBiquadFilter(); wlp.type = 'lowpass'; wlp.frequency.value = 300; const wg = ctx.createGain(); wg.gain.value = 0.05;
   wind.connect(wlp).connect(wg).connect(master); wind.start();
-  // estampido sónico (onda N doble)
-  const sr = ctx.sampleRate, bb = ctx.createBuffer(1, sr * 1.2, sr), bd = bb.getChannelData(0);
-  const nwave = (t0, dur) => { const a = Math.floor(t0 * sr), n = Math.floor(dur * sr); for (let i = 0; i < n; i++) bd[a + i] += 1 - 2 * i / n; };
-  nwave(0.0, 0.09); nwave(0.22, 0.09);
-  for (let i = 1; i < bd.length; i++) bd[i] = bd[i] * 0.6 + bd[i - 1] * 0.4;
-  Object.assign(audio, { ctx, master, ship: voice(520), booster: voice(380), boomBuf: bb, wg });
+  // estampido sónico: doble onda N (proa y cola) + retumbo largo que rebota en el terreno
+  const bb = ctx.createBuffer(2, sr * 3, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const bd = bb.getChannelData(ch);
+    const nwave = (t0, dur, amp) => { const a = Math.floor(t0 * sr), n = Math.floor(dur * sr); for (let i = 0; i < n; i++) bd[a + i] += amp * (1 - 2 * i / n); };
+    nwave(0.0, 0.11, 1); nwave(0.21 + ch * 0.004, 0.11, 0.95);
+    let l = 0;
+    for (let i = Math.floor(0.05 * sr); i < bd.length; i++) { const t = i / sr; l = (l + 0.03 * (Math.random() * 2 - 1)) / 1.03; bd[i] += l * 2.2 * Math.exp(-(t - 0.05) * 1.6) * Math.min(1, (t - 0.05) * 20); }
+    for (let i = 1; i < bd.length; i++) bd[i] = bd[i] * 0.55 + bd[i - 1] * 0.45;
+  }
+  const boomBus = ctx.createGain(); boomBus.gain.value = 1;
+  boomBus.connect(sat(1.8)).connect(master);
+  Object.assign(audio, { ctx, master, ship: voice(560), booster: voice(420), boomBuf: bb, boomBus, wg });
 }
-function updateVoice(v, thrSum, dist, k = 1) {
+const camFwd = new THREE.Vector3();
+function updateVoice(v, thrSum, dist, srcPos, k = 1) {
   if (!audio.ctx) return;
   const t = audio.ctx.currentTime;
-  v.g.gain.setTargetAtTime(thrSum > 0 ? 0.55 * k * Math.sqrt(thrSum / 3) : 0, t, 0.05);
-  v.cg.gain.setTargetAtTime(thrSum > 0 ? 0.9 * k * Math.sqrt(thrSum / 3) : 0, t, 0.05);
+  const on = thrSum > 0 ? Math.sqrt(thrSum / 3) : 0;
+  v.g.gain.setTargetAtTime(0.9 * k * on, t, 0.04);
+  v.sg.gain.setTargetAtTime(2.4 * k * on, t, 0.04);
+  v.cg.gain.setTargetAtTime(1.6 * k * on, t, 0.04);
   v.delay.delayTime.setTargetAtTime(audio.delayOn ? Math.min(dist / 343, 59) : 0, t, 0.08);
-  v.dist.gain.setTargetAtTime(audio.on ? Math.min(1.4, 160 / (dist + 60)) : 0, t, 0.1);
-  v.air.frequency.setTargetAtTime(clamp(9000 * Math.exp(-dist / 2500), 400, 9000), t, 0.1);
+  const near = Math.min(3.0, 520 / (dist + 90));              // decae ~1/d, satura cerca
+  v.dist.gain.setTargetAtTime(audio.on ? near : 0, t, 0.1);
+  v.air.frequency.setTargetAtTime(clamp(12000 * Math.exp(-dist / 3000), 350, 12000), t, 0.1);
+  if (v.pan.pan) {
+    camera.getWorldDirection(camFwd);
+    const dx = srcPos.x - camW.x, dz = srcPos.z - camW.z;
+    const right = camFwd.x * dz - camFwd.z * dx;               // producto cruz (y)
+    v.pan.pan.setTargetAtTime(clamp(-right / (Math.hypot(dx, dz) + 1), -0.85, 0.85), t, 0.1);
+  }
+  v.level = k * on * near;                                       // para vibración y sacudón
 }
-function playBoom() {
+const pendingBooms = [];
+function playBoom(src, label) {
+  camera.getWorldPosition(camW);
+  const d = camW.distanceTo(src);
+  const delay = audio.delayOn ? d / 343 : 0;
+  pendingBooms.push({ at: tWall + delay, amp: clamp(5000 / (d + 1500), 0.6, 2.2) });
+  eventsLog.push([simT, `${label}: estampido sónico (llega en ${fmt(delay, 1)} s)`]);
   if (!audio.ctx) return;
   const s = audio.ctx.createBufferSource(); s.buffer = audio.boomBuf;
-  const g = audio.ctx.createGain(); g.gain.value = 6; s.connect(g).connect(audio.booster.delay); s.start();
+  const g = audio.ctx.createGain(); g.gain.value = audio.on ? 4.5 * clamp(5000 / (d + 1500), 0.6, 2.2) : 0;
+  s.connect(g).connect(audio.boomBus); s.start(audio.ctx.currentTime + delay);
 }
 
 // ================================================================ ESTADO
 let mission = 'both', simT = 0, timeScale = 1, paused = false, followMode = 'auto';
 let hShip0 = 6000, hBooster0 = 7000, shipDelay = 30;
-let S = SIM.create(hShip0), B = null, boomDone = false, shipStarted = false;
+let S = SIM.create(hShip0), B = null, boomDone = false, shipBoomDone = false, shipStarted = false;
 let flapTime = 0, legExt = 0, scorch = 0, ventS = 0, ventB = 0, boosterSub = 0; // 0 vuelo/captura, 1 bajando, 2 en la mesa
 let fxDust = true, fxVent = true;
 const eventsLog = [];
@@ -272,7 +307,7 @@ const BOOST_EV = { ign13: 'Booster: encendido de 13 motores', eng3: 'Booster: qu
 const hasShip = () => mission !== 'booster';
 const hasBooster = () => mission !== 'ship';
 function restart(near) {
-  simT = 0; shipStarted = false; boomDone = false; eventsLog.length = 0; histS.length = histB.length = 0;
+  simT = 0; shipStarted = false; boomDone = false; shipBoomDone = !!near; pendingBooms.length = 0; eventsLog.length = 0; histS.length = histB.length = 0;
   evS.n = 0; evB.n = 0;
   S = SIM.create(hShip0);
   if (near && mission === 'ship') S = SIM.nearFlip(SIM.create(hShip0));
@@ -315,7 +350,7 @@ const VIEWS = [
   { name: 'Torre — plataforma 90 m', pos: [TOWER_X, 90, twFaceZ + 3], look: [0, 30, -100] },
   { name: 'Torre — chopstick (captura)', chop: true, look: [0, 75, SITE.z] },
   { name: 'Torre — azotea 146 m', pos: [TOWER_X + 2, TOWER_TOP, SITE.z + 6], look: [0, 0, -100] },
-  { name: 'Médanos de la playa (1,2 km)', pos: [1180, null, 160], look: [0, 60, -100], ground: true },
+  { name: 'Médanos de la playa', pos: [1180, null, 160], look: [0, 60, -100], ground: true, beach: true },
   { name: 'Persecución — nave', chase: 'ship' },
   { name: 'Persecución — booster', chase: 'booster' },
 ];
@@ -329,7 +364,11 @@ function setView(i) {
   let p;
   if (v.chop) p = chopTipWorld();
   else if (v.chase) p = chaseTarget(v.chase);
-  else { p = new THREE.Vector3(...v.pos.map(x => x ?? 0)); if (v.ground) p.y = groundAt(p.x, p.z); }
+  else {
+    p = new THREE.Vector3(...v.pos.map(x => x ?? 0));
+    if (v.beach && SAT.on && SAT.ok) { let x = 200; while (x < 5000) { const c = sampleBest(x, p.z); if (c && isWaterPx(c)) break; x += 10; } p.x = x - 70; }
+    if (v.ground) p.y = groundAt(p.x, p.z);
+  }
   rig.position.copy(p);
   const look = v.look ? new THREE.Vector3(...v.look) : vehPos(v.chase);
   const dx = look.x - p.x, dz = look.z - p.z;
@@ -339,7 +378,11 @@ function setView(i) {
   aimShadow(new THREE.Vector3(lerp(p.x, -10, 0.5), 0, lerp(p.z, -130, 0.5)));
   refreshUI(); vrMenuDirty = true;
 }
-function groundAt(x, z) { return x * x + z * z < 625 ? 0.15 : Math.max(terrainH(x, z), -1.2); }
+function groundAt(x, z) {
+  if (x * x + z * z < 625) return 0.15;
+  if (SAT && SAT.on && SAT.ok) { if (siteMask(x, z) > 0.5) return 0; const c = sampleBest(x, z); return c && isWaterPx(c) ? -1.2 : 0.45; }
+  return Math.max(terrainH(x, z), -1.2);
+}
 
 // ================================================================ ESCENARIO: hora del día y viento
 const TODS = {
@@ -403,6 +446,7 @@ function refreshUI() {
   on('tods', k => k === todKey); on('views', k => +k === viewIdx); on('resos', k => k === resoK);
   $('bPause').textContent = paused ? '▶ Seguir' : '⏸ Pausa'; $('bPause').classList.toggle('on', paused);
   $('bNear').textContent = mission === 'ship' ? '⏭ Cerca del giro' : '⏭ Cerca del encendido';
+  $('tSatOn').classList.toggle('on', SAT.on && SAT.ok); $('tSatOff').classList.toggle('on', !(SAT.on && SAT.ok)); if (SAT.loading) $('tSatOn').textContent = 'Descargando…'; else $('tSatOn').textContent = 'Foto satelital';
 }
 $('bRestart').onclick = () => restart(false);
 $('bNear').onclick = () => restart(true);
@@ -415,7 +459,7 @@ slider('hShip', 'hShipV', v => hShip0 = v * 1000, v => fmt(v, 1) + ' km');
 slider('hBooster', 'hBoosterV', v => hBooster0 = v * 1000, v => fmt(v, 1) + ' km');
 slider('delay', 'delayV', v => shipDelay = v, v => v + ' s');
 slider('wind', 'windV', v => { windSpeed = v; setWind(); }, v => v + ' m/s');
-slider('vol', 'volV', v => { audio.vol = v / 100; if (audio.master) audio.master.gain.value = audio.vol; }, v => v + ' %');
+slider('vol', 'volV', v => { audio.vol = v / 100; if (audio.master) audio.master.gain.value = audio.vol * 1.6; }, v => v + ' %');
 $('windDir').onchange = e => { windFrom = +e.target.value; setWind(); };
 const toggle = (id, fn) => { const b = $(id); b.onclick = () => { const v = !b.classList.contains('on'); b.classList.toggle('on', v); fn(v); vrMenuDirty = true; }; };
 toggle('tDust', v => fxDust = v); toggle('tVent', v => fxVent = v);
@@ -423,7 +467,8 @@ toggle('tLegs', v => showLegs = v);
 toggle('tShadows', v => { shadowsOn = v; sun.castShadow = v && TODS[todKey].el > 0; });
 toggle('tPeople', v => people.visible = v);
 toggle('tHud', v => $('hud').style.display = v ? '' : 'none');
-toggle('tSound', v => audio.on = v); toggle('tDelay', v => audio.delayOn = v);
+toggle('tSound', v => audio.on = v);
+$('bBoom').onclick = () => { initAudio(); camera.getWorldPosition(camW); playBoom(camW.clone().add(new THREE.Vector3(600, 1500, -400)), 'Prueba'); }; toggle('tDelay', v => audio.delayOn = v);
 $('fileGlb').onchange = (e) => {
   const f = e.target.files[0]; if (!f) return;
   new GLTFLoader().load(URL.createObjectURL(f), g => setupShipFromUser(g.scene), undefined, err => alert('No se pudo cargar: ' + err.message));
@@ -455,8 +500,146 @@ renderer.domElement.addEventListener('wheel', e => { const v = clamp(camera.fov 
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 document.querySelectorAll('#start .modes button').forEach(b => b.onclick = () => {
   initAudio(); $('start').style.display = 'none'; mission = b.dataset.m; restart(false);
+  if (!SAT.ok && !SAT.loading) setSatellite(true);
   setView(mission === 'booster' ? 3 : 0);
 });
+
+// ================================================================ TERRENO SATELITAL (Esri World Imagery)
+// Las fotos se bajan en el navegador/Quest al momento. Tres niveles: cerca (z17 ≈ 1 m/px), medio (z15) y lejos (z13).
+var SAT = { on: false, loading: false, ok: false, lat0: 25.9962, lon0: -97.154423, offE: 0, offN: 0, rot: 0, levels: [] };
+const TILE_URL = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+const M_LAT = 110574, M_LON = () => 111320 * Math.cos(SAT.lat0 * DEG);
+function lonLatToTile(lon, lat, z) { const n = 2 ** z, r = lat * DEG; return [(lon + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n]; }
+function tileToLonLat(x, y, z) { const n = 2 ** z; return [x / n * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) / DEG]; }
+function loadImg(url) { return new Promise((res, rej) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = rej; im.src = url; }); }
+async function loadLevel(z, tiles, onTile) {
+  const [cx, cy] = lonLatToTile(SAT.lon0, SAT.lat0, z);
+  const x0 = Math.floor(cx - tiles / 2), y0 = Math.floor(cy - tiles / 2);
+  const cv = document.createElement('canvas'); cv.width = cv.height = tiles * 256;
+  const g = cv.getContext('2d'); g.fillStyle = '#6c6a5a'; g.fillRect(0, 0, cv.width, cv.height);
+  let fails = 0;
+  const jobs = [];
+  for (let j = 0; j < tiles; j++) for (let i = 0; i < tiles; i++) {
+    jobs.push(loadImg(TILE_URL(z, x0 + i, y0 + j)).then(im => { g.drawImage(im, i * 256, j * 256); onTile(); }).catch(() => { fails++; onTile(); }));
+  }
+  await Promise.all(jobs);
+  if (fails > tiles * tiles * 0.5) throw new Error('sin conexión con el servicio de imágenes');
+  const [lonW, latN] = tileToLonLat(x0, y0, z), [lonE, latS] = tileToLonLat(x0 + tiles, y0 + tiles, z);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
+  return { z, cv, tex, px: g.getImageData(0, 0, cv.width, cv.height).data, size: cv.width,
+    eMin: (lonW - SAT.lon0) * M_LON(), eMax: (lonE - SAT.lon0) * M_LON(), nMin: (latS - SAT.lat0) * M_LAT, nMax: (latN - SAT.lat0) * M_LAT };
+}
+// mundo (x, z) → coordenadas de mapa (este, norte) en metros respecto del OLM-A
+function worldToMap(x, z) {
+  const rx = x - SITE.x - SAT.offE, rz = z - SITE.z + SAT.offN, c = Math.cos(SAT.rot * DEG), s = Math.sin(SAT.rot * DEG);
+  return [rx * c - rz * s, -(rx * s + rz * c)];
+}
+function samplePx(L, e, n) {
+  const u = (e - L.eMin) / (L.eMax - L.eMin), v = (L.nMax - n) / (L.nMax - L.nMin);
+  if (u < 0 || u >= 1 || v < 0 || v >= 1) return null;
+  const i = ((Math.floor(v * L.size) * L.size + Math.floor(u * L.size)) * 4);
+  return [L.px[i], L.px[i + 1], L.px[i + 2]];
+}
+function isWaterPx(c) { const [r, g, b] = c; return (b - r) > 12 && b > 45 && (g - r) > -4; }
+function sampleBest(x, z) { const [e, n] = worldToMap(x, z); for (const L of SAT.levels) { const c = samplePx(L, e, n); if (c) return c; } return null; }
+// uniforms compartidos por el terreno y la tierra lejana
+const satU = { uSat: { value: 0 }, uSatOrigin: { value: new THREE.Vector2() }, uSatRot: { value: 0 },
+  uL0: { value: null }, uL1: { value: null }, uL2: { value: null }, uB0: { value: new THREE.Vector4() }, uB1: { value: new THREE.Vector4() }, uB2: { value: new THREE.Vector4() } };
+function patchSatMaterial(mat) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, satU);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSatW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSatW = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec2 vSatW; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2; uniform vec4 uB0, uB1, uB2;
+float satW(vec2 uv){ vec2 d = min(uv, 1.0 - uv); return smoothstep(0.0, 0.04, min(d.x, d.y)); }
+vec2 satUV(vec2 en, vec4 B){ return vec2((en.x - B.x) / (B.y - B.x), (en.y - B.z) / (B.w - B.z)); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+if (uSat > 0.5) {
+  vec2 r = vSatW - uSatOrigin; float c = cos(uSatRot), s = sin(uSatRot);
+  vec2 en = vec2(r.x * c - r.y * s, -(r.x * s + r.y * c));
+  vec2 u2 = satUV(en, uB2), u1 = satUV(en, uB1), u0 = satUV(en, uB0);
+  vec3 col = texture2D(uL2, clamp(u2, 0.0, 1.0)).rgb;
+  col = mix(col, texture2D(uL1, clamp(u1, 0.0, 1.0)).rgb, satW(u1));
+  col = mix(col, texture2D(uL0, clamp(u0, 0.0, 1.0)).rgb, satW(u0));
+  diffuseColor.rgb = col * 1.15;
+}`);
+  };
+  mat.needsUpdate = true;
+}
+patchSatMaterial(terrain.material);
+if (farStrips[0]) patchSatMaterial(farStrips[0].material);
+function updateSatUniforms() {
+  satU.uSat.value = SAT.on && SAT.ok ? 1 : 0;
+  satU.uSatOrigin.value.set(SITE.x + SAT.offE, SITE.z - SAT.offN);
+  satU.uSatRot.value = SAT.rot * DEG;
+  SAT.levels.forEach((L, i) => { satU['uL' + i].value = L.tex; satU['uB' + i].value.set(L.eMin, L.eMax, L.nMin, L.nMax); });
+}
+// alturas y máscara de agua a partir de la foto
+function rebuildTerrainFromSat() {
+  const geo = terrain.geometry, pos = geo.attributes.position.array, col = geo.attributes.color.array, o = terrain.userData.orig;
+  const n = pos.length / 3, N = Math.round(Math.sqrt(n)), wet = new Float32Array(n);
+  for (let k = 0; k < n; k++) { const c = sampleBest(o.pos[k * 3], o.pos[k * 3 + 2]); wet[k] = c ? (isWaterPx(c) ? 1 : 0) : (o.pos[k * 3 + 1] < -1.2 ? 1 : 0); }
+  // suavizado 3×3 (dos pasadas) para que la costa no quede escalonada
+  let a = wet, b = new Float32Array(n);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      let sum = 0, c = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const jj = j + dj, ii = i + di; if (jj < 0 || ii < 0 || jj >= N || ii >= N) continue; sum += a[jj * N + ii]; c++; }
+      b[j * N + i] = sum / c;
+    }
+    [a, b] = [b, a];
+  }
+  for (let k = 0; k < n; k++) {
+    const x = o.pos[k * 3], z = o.pos[k * 3 + 2];
+    let h = lerp(0.45 + fbm(x * 0.02, z * 0.02, 2) * 0.15, -2.8, sstep(0.35, 0.75, a[k]));
+    h = lerp(h, 0, siteMask(x, z));
+    pos[k * 3 + 1] = h; col[k * 3] = col[k * 3 + 1] = col[k * 3 + 2] = 1;
+  }
+  geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true; geo.computeVertexNormals();
+  // máscara del plano de agua
+  const W = WMASK;
+  for (let j = 0; j < W.N; j++) for (let i = 0; i < W.N; i++) {
+    const x = W.X0 + (i + 0.5) / W.N * (W.X1 - W.X0), z = W.Z0 + (j + 0.5) / W.N * (W.Z1 - W.Z0);
+    const c = sampleBest(x, z);
+    W.data[j * W.N + i] = c ? (isWaterPx(c) ? 0 : 255) : W.orig[j * W.N + i];
+    if (siteMask(x, z) > 0.5) W.data[j * W.N + i] = 255;
+  }
+  W.tex.needsUpdate = true;
+}
+function restoreProceduralTerrain() {
+  const geo = terrain.geometry, o = terrain.userData.orig;
+  geo.attributes.position.array.set(o.pos); geo.attributes.color.array.set(o.col);
+  geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true; geo.computeVertexNormals();
+  WMASK.data.set(WMASK.orig); WMASK.tex.needsUpdate = true;
+}
+async function setSatellite(on) {
+  SAT.on = on;
+  if (on && !SAT.ok && !SAT.loading) {
+    SAT.loading = true; let done = 0; const total = 100 + 64 + 36;
+    const prog = () => { done++; if (done % 10 === 0 || done === total) toast(`Descargando foto satelital… ${Math.round(done / total * 100)} %`); };
+    try {
+      SAT.levels = [await loadLevel(17, 10, prog), await loadLevel(15, 8, prog), await loadLevel(13, 6, prog)];
+      SAT.ok = true; toast('Foto satelital lista');
+    } catch (e) { SAT.on = false; toast('No se pudo bajar la foto satelital (' + e.message + '). Sigue el terreno procedural.'); }
+    SAT.loading = false;
+  }
+  applySat(); refreshUI(); vrMenuDirty = true;
+}
+function applySat() {
+  const active = SAT.on && SAT.ok;
+  updateSatUniforms();
+  if (active) rebuildTerrainFromSat(); else restoreProceduralTerrain();
+  if (scrubMesh) scrubMesh.visible = !active;
+  $('satCredit').style.display = active ? '' : 'none';
+}
+let satTimer = 0;
+function satAdjusted() { updateSatUniforms(); clearTimeout(satTimer); satTimer = setTimeout(() => { if (SAT.on && SAT.ok) rebuildTerrainFromSat(); }, 350); }
+$('tSatOff').onclick = () => setSatellite(false);
+$('tSatOn').onclick = () => setSatellite(true);
+slider('satE', 'satEV', v => { SAT.offE = v; satAdjusted(); }, v => v + ' m');
+slider('satN', 'satNV', v => { SAT.offN = v; satAdjusted(); }, v => v + ' m');
+slider('satR', 'satRV', v => { SAT.rot = v; satAdjusted(); }, v => fmt(v, 1) + '°');
 
 // ================================================================ VR: controles, menú con puntero y panel de telemetría
 const vrBtn = VRButton.createButton(renderer); document.body.appendChild(vrBtn);
@@ -505,7 +688,8 @@ function layoutMenu() {
   row(Object.entries(TODS).map(([k, t]) => ({ label: t.name, on: () => todKey === k, act: () => setTOD(k) })), 6, 60);
   sec('Seguir con la mirada · opciones');
   row([...FOLLOWS.slice(0, 3).map(([k, l]) => ({ label: 'Seguir: ' + l, on: () => followMode === k, act: () => setFollow(k) })),
-    { label: 'Sonido', on: () => audio.on, act: () => $('tSound').click() }, { label: 'Polvo y vapor', on: () => fxDust, act: () => $('tDust').click() }, { label: '✕ Cerrar menú', act: () => vrMenu.visible = false }], 3);
+    { label: 'Sonido', on: () => audio.on, act: () => $('tSound').click() }, { label: 'Polvo y vapor', on: () => fxDust, act: () => $('tDust').click() }, { label: '💥 Estampido', act: () => $('bBoom').click() }, { label: 'Foto satelital', on: () => SAT.on && SAT.ok, act: () => setSatellite(!(SAT.on && SAT.ok)) },
+    { label: 'Volumen −', act: () => { $('vol').value = +$('vol').value - 20; $('vol').oninput(); } }, { label: 'Volumen +', act: () => { $('vol').value = +$('vol').value + 20; $('vol').oninput(); } }, { label: '✕ Cerrar menú', act: () => { vrMenu.visible = false; for (const c of controllers) c.userData.ray.visible = false; } }], 3);
   return btns;
 }
 function drawMenu() {
@@ -715,7 +899,7 @@ function frame() {
       }
     }
     // estampido sónico: se emite en la caída supersónica y llega con el retardo real
-    if (!boomDone && B.phase === 0 && B.t > 2.5 && Math.hypot(B.vx, B.vy) > 300) { boomDone = true; playBoom(); }
+    if (!boomDone && B.phase === 0 && B.t > 1.5 && Math.hypot(B.vx, B.vy) > 300) { boomDone = true; playBoom(booster.position.clone(), 'Booster'); }
   }
   boosterPlumes.forEach((p, i) => thrB += updatePlume(p, B && i < B.nEng ? B.thr : 0, dt, tWall, 1.25));
   boosterLight.intensity = thrB * 5000 * (0.9 + Math.random() * 0.2);
@@ -747,7 +931,8 @@ function frame() {
       let dy = yaw - lookYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       lookYaw += dy * Math.min(1, dtw * 4); lookPitch += (pit - lookPitch) * Math.min(1, dtw * 4);
     }
-    camera.rotation.set(lookPitch, lookYaw, 0);
+    const sk = Math.min(audio.shake, 2) * 0.006;
+    camera.rotation.set(lookPitch + (Math.random() - 0.5) * sk, lookYaw + (Math.random() - 0.5) * sk, (Math.random() - 0.5) * sk * 0.5);
     const sp = (keys['shift'] ? 15 : 3) * dtw;
     const f = (keys['w'] ? 1 : 0) - (keys['s'] ? 1 : 0), r = (keys['d'] ? 1 : 0) - (keys['a'] ? 1 : 0), u = (keys['e'] ? 1 : 0) - (keys['q'] ? 1 : 0);
     if ((f || r || u) && !v.chase && !v.chop) {
@@ -758,13 +943,33 @@ function frame() {
     }
   } else pollGamepads(dtw);
   water.material.normalMap.offset.set(tWall * 0.004, tWall * 0.0025);
+  // plano cercano según la altura de la cámara: más precisión de profundidad cuando se mira desde lo alto
+  {
+    camera.getWorldPosition(camW);
+    const hag = camW.y - Math.max(groundAt(camW.x, camW.z), -1.2);
+    const nearWant = clamp(hag * 0.006, 0.25, 6);
+    if (Math.abs(nearWant - camera.near) / camera.near > 0.15) { camera.near = nearWant; camera.updateProjectionMatrix(); }
+  }
 
   // ---------------- sonido
   camera.getWorldPosition(camW);
   const dShip = camW.distanceTo(new THREE.Vector3(S.x, S.y + 2, S.z));
   const dBoost = camW.distanceTo(booster.position);
-  updateVoice(audio.ship, thrS, dShip, 1);
-  updateVoice(audio.booster, thrB, dBoost, 1.15);
+  const shipSrc = new THREE.Vector3(S.x, S.y + 2, S.z);
+  updateVoice(audio.ship, thrS, dShip, shipSrc, 1.5);
+  updateVoice(audio.booster, thrB, dBoost, booster.position, 2.3);
+  // estampido de la reentrada de la nave (se genera arriba y llega con retardo)
+  if (!shipBoomDone && shipStarted && hasShip() && S.t > 0.4 && hShip0 >= 4000) { shipBoomDone = true; playBoom(shipSrc, 'Nave'); }
+  // sacudón de cámara y vibración de los controles
+  let shake = Math.max(0, (audio.ship?.level ?? 0) + (audio.booster?.level ?? 0) - 0.6) * 0.5;
+  for (let i = pendingBooms.length - 1; i >= 0; i--) {
+    const b = pendingBooms[i], dtb = tWall - b.at;
+    if (dtb >= 0) { shake += b.amp * 2.5 * Math.exp(-dtb * 3.5) * (dtb < 0.35 ? 1 : 0.5); if (dtb > 2) pendingBooms.splice(i, 1); }
+  }
+  audio.shake = shake;
+  if (renderer.xr.isPresenting && shake > 0.05) {
+    for (const src of renderer.xr.getSession()?.inputSources ?? []) src.gamepad?.hapticActuators?.[0]?.pulse?.(Math.min(1, shake * 0.5), 60);
+  }
   if (audio.wg) audio.wg.gain.value = 0.02 + windSpeed * 0.008;
 
   // ---------------- HUD
@@ -819,5 +1024,5 @@ renderer.setAnimationLoop(frame);
 window.__dbg = {
   get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
-  step: (t) => stepSim(t), rig, camera, scene, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; },
+  step: (t) => stepSim(t), rig, camera, scene, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
 };

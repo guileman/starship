@@ -7,7 +7,8 @@ Misiones: **Nave**, **Booster** (regreso desde 7 km, quemado 13 → 3 motores y 
 - La simulación arranca a 6 km, al final de la reentrada: la nave cae panza abajo a velocidad terminal, enciende 3 Raptor a 470 m, gira a vertical y aterriza con guiado (3 → 2 → 1 motor).
 - Vistas: bajo la plataforma, a la altura de una persona junto a la nave, borde del pad, pie de la torre, plataformas a 45 y 90 m, chopstick a 114 m, azotea a 146 m, debajo de la mesa OLM, médanos de la playa y cámara de persecución.
 - El sonido llega con el retardo real según la distancia (343 m/s).
-- Terreno procedural parecido a Boca Chica: costa del Golfo, médanos, lagunas y Highway 4.
+- Terreno: foto satelital real (Esri World Imagery, se descarga al abrir; mar y lagunas se detectan de la foto, con ajuste de alineación en el menú) o procedural parecido a Boca Chica.
+- Sonido fuerte con graves, saturación y paneo; estampido sónico doble del booster y de la nave que llega con el retardo real y sacude la cámara (vibración de los controles en VR).
 
 ## Archivos
 - `index.html`: el simulador listo (un solo archivo, modelo 3D embebido).

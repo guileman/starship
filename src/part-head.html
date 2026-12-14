@@ -69,6 +69,7 @@
 
 <div id="hud"><div id="hudTxt"></div><canvas id="graph" width="600" height="192"></canvas></div>
 <div id="toast"></div>
+<div id="satCredit" style="display:none;position:fixed;right:14px;bottom:6px;font-size:10.5px;color:#cfd6df;text-shadow:0 1px 2px #000">Imágenes © Esri, Maxar, Earthstar Geographics</div>
 <div id="side">
   <details open><summary>Misión</summary>
     <div class="g3" id="missions"></div>
@@ -94,6 +95,12 @@
   <details><summary>Escenario</summary>
     <div class="note">Hora del día:</div>
     <div class="g3" id="tods"></div>
+    <div class="note">Terreno:</div>
+    <div class="g2"><button id="tSatOff">Procedural</button><button id="tSatOn">Foto satelital</button></div>
+    <div class="note">Si la foto no coincide con la torre, se ajusta acá:</div>
+    <label class="sl">Corrimiento este–oeste <b id="satEV">0 m</b></label><input type="range" id="satE" min="-300" max="300" step="5" value="0">
+    <label class="sl">Corrimiento norte–sur <b id="satNV">0 m</b></label><input type="range" id="satN" min="-300" max="300" step="5" value="0">
+    <label class="sl">Giro <b id="satRV">0°</b></label><input type="range" id="satR" min="-45" max="45" step="0.5" value="0">
     <label class="sl">Viento <b id="windV">4 m/s</b></label><input type="range" id="wind" min="0" max="15" step="1" value="4">
     <label class="sl">Viene desde</label>
     <select id="windDir"><option value="0">Norte</option><option value="45">Noreste</option><option value="90" selected>Este (brisa del Golfo)</option><option value="135">Sudeste</option><option value="180">Sur</option><option value="225">Sudoeste</option><option value="270">Oeste</option><option value="315">Noroeste</option></select>
@@ -109,7 +116,9 @@
   </details>
   <details><summary>Sonido</summary>
     <div class="g2"><button id="tSound" class="on">Sonido</button><button id="tDelay" class="on">Retardo físico</button></div>
-    <label class="sl">Volumen <b id="volV">80 %</b></label><input type="range" id="vol" min="0" max="100" value="80">
+    <label class="sl">Volumen <b id="volV">100 %</b></label><input type="range" id="vol" min="0" max="160" step="10" value="100">
+    <button id="bBoom">💥 Estampido sónico de prueba</button>
+    <div class="note">El estampido llega con el retardo real (343 m/s) y sacude la cámara. Con auriculares se nota el paneo izquierda/derecha.</div>
   </details>
   <details><summary>Modelo y ayuda</summary>
     <button onclick="document.getElementById('fileGlb').click()">📂 Cargar otro modelo de nave (.glb)</button>

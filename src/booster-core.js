@@ -1,8 +1,10 @@
 // ===== BOOSTER-CORE (regreso y captura del Super Heavy) =====
 // Ejes: x = este, y = arriba, z = sur. El objetivo es el punto de captura entre los chopsticks.
 const BSIM_AIM = { x: 40, a13: 26, a5: 16 };
+const BSIM_CFG = { M: 260000 };              // masa de aterrizaje editable
 const BSIM = (() => {
-  const G = 9.81, M = 260000, TMAX = 2.3e6, DEG = Math.PI / 180;
+  const G = 9.81, TMAX = 2.3e6, DEG = Math.PI / 180, ISP_G0 = 327 * 9.80665;
+  let M = BSIM_CFG.M;
   const D = 9, L = 68, A = Math.PI * 20.25;
   const rho = h => 1.225 * Math.exp(-Math.max(h, 0) / 8500);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -35,6 +37,7 @@ const BSIM = (() => {
   }
   function step(S, dt) {
     S.t += dt;
+    M = BSIM_CFG.M;
     if (S.phase >= 3) { S.nEng = 0; S.thr = 0; S.catchT += dt; return; }
     const hh = S.y - S.ty;
     const v = Math.hypot(S.vx, S.vy, S.vz);
@@ -43,7 +46,7 @@ const BSIM = (() => {
       const [bx, by, bz] = bodyAxis(S);
       const cosA = Math.abs((S.vx * bx + S.vy * by + S.vz * bz) / v);
       const CdA = 0.85 * A * cosA + 0.7 * D * L * Math.sqrt(Math.max(0, 1 - cosA * cosA));
-      const q = 0.5 * rho(S.y) * v * v;
+      const q = 0.5 * rho(S.y) * v * v; S.q = q;
       fx -= q * CdA * S.vx / v; fy -= q * CdA * S.vy / v; fz -= q * CdA * S.vz / v;
     }
     let T = 0;
@@ -97,11 +100,21 @@ const BSIM = (() => {
         S.events.push(['catch', S.t]); return;
       }
     }
+    // telemetría: empuje, carga g (fuerzas no gravitatorias), propelente consumido
+    S.T = T; S.prop = (S.prop || 0) + T / ISP_G0 * dt;
     if (T > 0) { const [bx, by, bz] = bodyAxis(S); fx += T * bx; fy += T * by; fz += T * bz; }
+    S.gLoad = Math.hypot(fx, fy + M * G, fz) / (M * G); S.maxG = Math.max(S.maxG || 0, S.gLoad);
     S.vx += fx / M * dt; S.vy += fy / M * dt; S.vz += fz / M * dt;
     S.x += S.vx * dt; S.y += S.vy * dt; S.z += S.vz * dt;
   }
-  return { create, nearBurn, step, bodyAxis, M, TMAX, L };
+  function autoTune(target, h0 = 7000) {
+    let best = null;
+    const run = () => { const S = create(target, h0); while (S.phase < 3 && S.t < 300) step(S, 1 / 60); return S.phase < 3 ? 1e4 : S.catchErr * 3 + S.catchV * 5; };
+    for (let x = -300; x <= 700; x += 20) { BSIM_AIM.x = x; const e = run(); if (!best || e < best.e) best = { x, e }; }
+    for (let x = best.x - 15; x <= best.x + 15; x += 5) { BSIM_AIM.x = x; const e = run(); if (e < best.e) best = { x, e }; }
+    BSIM_AIM.x = best.x; return best;
+  }
+  return { create, nearBurn, step, autoTune, bodyAxis, TMAX, L, get M() { return BSIM_CFG.M; } };
 })();
 // ===== FIN BOOSTER-CORE =====
-if (typeof module !== 'undefined') module.exports = { BSIM, BSIM_AIM };
+if (typeof module !== 'undefined') module.exports = { BSIM, BSIM_AIM, BSIM_CFG };

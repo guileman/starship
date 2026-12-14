@@ -315,10 +315,11 @@ function initAudio() {
   const crackle = mkBuf(d => { for (let i = 0; i < len; i++) { const p = Math.random(); d[i] = (p < 0.006 ? (Math.random() * 2 - 1) * (0.6 + Math.random()) : 0) + (Math.random() * 2 - 1) * 0.04; } });
   const sat = (k) => { const ws = ctx.createWaveShaper(), n = 2048, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); } ws.curve = c; ws.oversample = '2x'; return ws; };
   // master: compresor + limitador suave para que suene fuerte sin romper
-  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -20; comp.knee.value = 8; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.25;
-  const master = ctx.createGain(); master.gain.value = audio.vol * 1.6;
-  const post = ctx.createGain(); post.gain.value = 1.8;
-  master.connect(comp).connect(post).connect(sat(1.3)).connect(ctx.destination);
+  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -24; comp.knee.value = 10; comp.ratio.value = 6; comp.attack.value = 0.006; comp.release.value = 0.3;
+  const master = ctx.createGain(); master.gain.value = audio.vol;
+  const post = ctx.createGain(); post.gain.value = 1.05;
+  const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.1;
+  master.connect(comp).connect(post).connect(lim).connect(ctx.destination);   // compresor + limitador, sin saturación final
   const voice = (lpHz) => {
     const src = ctx.createBufferSource(); src.buffer = brown; src.loop = true;
     const sub = ctx.createBufferSource(); sub.buffer = brown; sub.loop = true; sub.playbackRate.value = 0.37;
@@ -327,7 +328,7 @@ function initAudio() {
     const subLp = ctx.createBiquadFilter(); subLp.type = 'lowpass'; subLp.frequency.value = 70;
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 0.5;
     const g = ctx.createGain(), sg = ctx.createGain(), cg = ctx.createGain(); g.gain.value = sg.gain.value = cg.gain.value = 0;
-    const mix = ctx.createGain(); const drive = sat(2.6);
+    const mix = ctx.createGain(); mix.gain.value = 0.7; const drive = sat(1.5);
     src.connect(lp).connect(g).connect(mix); sub.connect(subLp).connect(sg).connect(mix); crack.connect(bp).connect(cg).connect(mix);
     const delay = ctx.createDelay(60); delay.delayTime.value = 10;
     const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 4000;
@@ -351,7 +352,7 @@ function initAudio() {
     for (let i = 1; i < bd.length; i++) bd[i] = bd[i] * 0.55 + bd[i - 1] * 0.45;
   }
   const boomBus = ctx.createGain(); boomBus.gain.value = 1;
-  boomBus.connect(sat(1.8)).connect(master);
+  boomBus.connect(master);
   Object.assign(audio, { ctx, master, ship: voice(560), booster: voice(420), boomBuf: bb, boomBus, wg });
 }
 const camFwd = new THREE.Vector3();
@@ -383,7 +384,7 @@ function playBoom(src, label) {
   eventsLog.push([simT, `${label}: estampido sónico (llega en ${fmt(delay, 1)} s)`]);
   if (!audio.ctx) return;
   const s = audio.ctx.createBufferSource(); s.buffer = audio.boomBuf;
-  const g = audio.ctx.createGain(); g.gain.value = audio.on ? 4.5 * clamp(5000 / (d + 1500), 0.6, 2.2) : 0;
+  const g = audio.ctx.createGain(); g.gain.value = audio.on ? 2.2 * clamp(5000 / (d + 1500), 0.6, 2.2) : 0;
   s.connect(g).connect(audio.boomBus); s.start(audio.ctx.currentTime + delay);
 }
 
@@ -553,8 +554,19 @@ slider('hShip', 'hShipV', v => hShip0 = v * 1000, v => fmt(v, 1) + ' km');
 slider('hBooster', 'hBoosterV', v => hBooster0 = v * 1000, v => fmt(v, 1) + ' km');
 slider('delay', 'delayV', v => shipDelay = v, v => v + ' s');
 slider('wind', 'windV', v => { windSpeed = v; setWind(); }, v => v + ' m/s');
-slider('vol', 'volV', v => { audio.vol = v / 100; if (audio.master) audio.master.gain.value = audio.vol * 1.6; }, v => v + ' %');
+slider('vol', 'volV', v => { audio.vol = v / 100; if (audio.master) audio.master.gain.value = audio.vol; }, v => v + ' %');
 $('windDir').onchange = e => { windFrom = +e.target.value; setWind(); };
+// parámetros de las naves: al cambiar se recalcula el guiado y se reinicia la misión
+const pSlider = (id, out, show, apply) => { const el = $(id); el.oninput = () => $(out).textContent = show(+el.value); el.onchange = () => { apply(+el.value); retune(); }; el.oninput(); };
+let retuneTimer = 0;
+function retune() {
+  clearTimeout(retuneTimer);
+  retuneTimer = setTimeout(() => { SIM.autoTune(hShip0); BSIM.autoTune(CATCH_TARGET(), hBooster0); restart(false); toast('Guiado recalculado con los nuevos parámetros'); }, 250);
+}
+pSlider('pShipM', 'pShipMV', v => v + ' t', v => SIM_CFG.M = v * 1000);
+pSlider('pShipH', 'pShipHV', v => v + ' m', v => SIM_CFG.hIgn = v);
+pSlider('pBoostM', 'pBoostMV', v => v + ' t', v => BSIM_CFG.M = v * 1000);
+for (const id of ['hShip', 'hBooster']) $(id).addEventListener('change', retune);
 const toggle = (id, fn) => { const b = $(id); b.onclick = () => { const v = !b.classList.contains('on'); b.classList.toggle('on', v); fn(v); vrMenuDirty = true; }; };
 toggle('tDust', v => fxDust = v); toggle('tVent', v => fxVent = v);
 toggle('tLegs', v => showLegs = v);
@@ -748,59 +760,91 @@ for (let i = 0; i < 2; i++) {
   c.userData.ray = ray;
   c.addEventListener('connected', e => { c.userData.hand = e.data.handedness; });
   c.addEventListener('selectstart', () => {
-    if (vrMenu.visible) { const hit = menuHit(c); if (hit) { hit.act(); vrMenuDirty = true; } return; }
+    if (vrMenu.visible) { const hit = menuHit(c); if (hit) { hit.act(); vrMenuDirty = true; return; } }
     setView(viewIdx + (c.userData.hand === 'left' ? -1 : 1));
   });
   const grip = renderer.xr.getControllerGrip(i); grip.add(ctrlFactory.createControllerModel(grip)); rig.add(grip);
   controllers.push(c);
 }
-renderer.xr.addEventListener('sessionstart', () => { initAudio(); $('start').style.display = 'none'; setView(viewIdx); infoPanel.visible = true; });
+renderer.xr.addEventListener('sessionstart', () => { initAudio(); $('start').style.display = 'none'; setView(viewIdx); infoPanel.visible = true; menuAnchorYaw = null; toggleVrMenu(true); });
 renderer.xr.addEventListener('sessionend', () => { rig.rotation.y = 0; vrMenu.visible = false; setView(viewIdx); });
-// --- menú VR
-const MW = 1024, MH = 1400;
+// --- menú VR completo: siempre visible, acompaña al usuario (se queda adelante-abajo y sigue el giro del cuerpo)
+const MW = 1600, MH = 960;
 const menuCanvas = document.createElement('canvas'); menuCanvas.width = MW; menuCanvas.height = MH;
 const menuTex = new THREE.CanvasTexture(menuCanvas); menuTex.colorSpace = THREE.SRGBColorSpace;
-const vrMenu = new THREE.Mesh(new THREE.PlaneGeometry(0.73, 0.73 * MH / MW), new THREE.MeshBasicMaterial({ map: menuTex, transparent: true, depthTest: false }));
+const MENU_W = 0.92;
+const vrMenu = new THREE.Mesh(new THREE.PlaneGeometry(MENU_W, MENU_W * MH / MW), new THREE.MeshBasicMaterial({ map: menuTex, transparent: true, depthTest: false }));
 vrMenu.renderOrder = 20; vrMenu.visible = false; rig.add(vrMenu);
-let vrMenuDirty = true, menuButtons = [], menuHover = null;
+let vrMenuDirty = true, menuButtons = [], menuHover = null, menuAnchorYaw = null;
+const cyc = (arr, cur, d) => arr[(arr.indexOf(cur) + d + arr.length) % arr.length];
+const nudge = (id, d) => { const el = $(id); el.value = +el.value + d * +(el.step || 1); el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); };
 function layoutMenu() {
-  const btns = []; let y = 96;
-  const sec = (t) => { btns.push({ title: t, y }); y += 46; };
-  const row = (items, cols, h = 66) => {
-    const W = MW - 60, gap = 10, bw = (W - gap * (cols - 1)) / cols;
-    items.forEach((it, i) => { const c = i % cols, r = Math.floor(i / cols); btns.push({ ...it, x: 30 + c * (bw + gap), y: y + r * (h + gap), w: bw, h }); });
-    y += Math.ceil(items.length / cols) * (h + gap) + 8;
+  const btns = []; let yParam = 0;
+  const col = (x0, w, y0, build) => {
+    let y = y0;
+    const sec = (t) => { btns.push({ title: t, x: x0, y }); y += 40; yParam = y; };
+    const row = (items, cols, h = 54) => {
+      const gap = 8, bw = (w - gap * (cols - 1)) / cols;
+      items.forEach((it, i) => { const c = i % cols, r = Math.floor(i / cols); btns.push({ ...it, x: x0 + c * (bw + gap), y: y + r * (h + gap), w: it.span ? bw * it.span + gap * (it.span - 1) : bw, h }); });
+      y += Math.ceil(items.length / cols) * (h + gap) + 6;
+    };
+    build(sec, row);
   };
-  sec('Misión');
-  row([...MISSIONS.map(([k, l]) => ({ label: l, on: () => mission === k, act: () => setMission(k) })),
-    { label: '⟲ Reiniciar', act: () => restart(false) }, { label: '⏭ Cerca encendido', act: () => restart(true) }, { label: paused ? '▶ Seguir' : '⏸ Pausa', on: () => paused, act: () => setPause(!paused) }], 3);
-  sec('Punto de vista');
-  row(VIEWS.map((v, i) => ({ label: v.name, on: () => viewIdx === i, act: () => setView(i), small: true })), 2, 58);
-  sec('Tiempo');
-  row(SPEEDS.map(s => ({ label: '×' + String(s).replace('.', ','), on: () => timeScale === s, act: () => setSpeed(s) })), 6);
-  sec('Hora del día');
-  row(Object.entries(TODS).map(([k, t]) => ({ label: t.name, on: () => todKey === k, act: () => setTOD(k) })), 6, 60);
-  sec('Seguir con la mirada · opciones');
-  row([...FOLLOWS.slice(0, 3).map(([k, l]) => ({ label: 'Seguir: ' + l, on: () => followMode === k, act: () => setFollow(k) })),
-    { label: 'Sonido', on: () => audio.on, act: () => $('tSound').click() }, { label: 'Polvo y vapor', on: () => fxDust, act: () => $('tDust').click() }, { label: '💥 Estampido', act: () => $('bBoom').click() }, { label: 'Foto satelital', on: () => SAT.on && SAT.ok, act: () => setSatellite(!(SAT.on && SAT.ok)) },
-    { label: 'Volumen −', act: () => { $('vol').value = +$('vol').value - 20; $('vol').oninput(); } }, { label: 'Volumen +', act: () => { $('vol').value = +$('vol').value + 20; $('vol').oninput(); } }, { label: '✕ Cerrar menú', act: () => { vrMenu.visible = false; for (const c of controllers) c.userData.ray.visible = false; } }], 3);
+  const L = 24, W1 = 760, R = 812, W2 = 764;
+  col(L, W1, 88, (sec, row) => {
+    sec('Misión');
+    row([...MISSIONS.map(([k, l]) => ({ label: l, on: () => mission === k, act: () => setMission(k) })),
+      { label: '⟲ Reiniciar', act: () => restart(false) }, { label: '⏭ Cerca encendido', act: () => restart(true) }, { label: paused ? '▶ Seguir' : '⏸ Pausa', on: () => paused, act: () => setPause(!paused) }], 3);
+    sec('Punto de vista');
+    row(VIEWS.map((v, i) => ({ label: v.name, on: () => viewIdx === i, act: () => setView(i), small: true })), 2, 50);
+    sec('Tiempo');
+    row(SPEEDS.map(sp => ({ label: '×' + String(sp).replace('.', ','), on: () => timeScale === sp, act: () => setSpeed(sp) })), 6, 50);
+    sec('Seguir con la mirada (PC) / persecución');
+    row(FOLLOWS.map(([k, l]) => ({ label: l, on: () => followMode === k, act: () => setFollow(k) })), 4, 50);
+  });
+  col(R, W2, 88, (sec, row) => {
+    sec('Hora del día');
+    row(Object.entries(TODS).map(([k, t]) => ({ label: t.name, on: () => todKey === k, act: () => setTOD(k), small: true })), 6, 50);
+    sec('Escenario');
+    row([{ label: 'Procedural', on: () => !(SAT.on && SAT.ok), act: () => setSatellite(false) }, { label: SAT.loading ? 'Descargando…' : 'Foto satelital', on: () => SAT.on && SAT.ok, act: () => setSatellite(true) },
+      { label: `Viento ${windSpeed} m/s −`, act: () => nudge('wind', -1), small: true }, { label: 'Viento +', act: () => nudge('wind', 1) }], 4, 50);
+    sec('Efectos');
+    row([{ label: 'Polvo/humo', on: () => fxDust, act: () => $('tDust').click() }, { label: 'Venteo', on: () => fxVent, act: () => $('tVent').click() },
+      { label: 'Patas nave', on: () => showLegs, act: () => $('tLegs').click() }, { label: 'Sombras', on: () => shadowsOn, act: () => $('tShadows').click() },
+      { label: 'Personas', on: () => people.visible, act: () => $('tPeople').click() }, { label: 'Telemetría', on: () => infoPanel.visible, act: () => infoPanel.visible = !infoPanel.visible }], 3, 50);
+    sec('Sonido');
+    row([{ label: 'Sonido', on: () => audio.on, act: () => $('tSound').click() }, { label: 'Retardo físico', on: () => audio.delayOn, act: () => $('tDelay').click() },
+      { label: `Vol −  (${$('vol').value} %)`, act: () => nudge('vol', -1), small: true }, { label: 'Vol +', act: () => nudge('vol', 1) }, { label: '💥 Estampido', act: () => $('bBoom').click(), span: 2 }], 4, 50);
+    sec('Parámetros de las naves (reinicia)');
+    const P = [['Masa nave', 'pShipM'], ['Encendido', 'pShipH'], ['Masa booster', 'pBoostM'], ['Alt. nave', 'hShip'], ['Alt. booster', 'hBooster'], ['Ambos', 'delay']];
+    const items = [];
+    for (const [lbl, id] of P) items.push({ label: '−', act: () => nudge(id, -1), tag: 'm' }, { label: `${lbl}: ${$(id + 'V').textContent}`, info: true, small: true }, { label: '+', act: () => nudge(id, 1), tag: 'p' });
+    // 2 parámetros por fila: [−][texto][+]  [−][texto][+]
+    const bw = 52, gap = 8, half = (W2 - gap) / 2, tw = half - 2 * bw - 2 * gap;
+    P.forEach((_, i) => {
+      const x0 = R + (i % 2) * (half + gap), yy = yParam + Math.floor(i / 2) * 54;
+      btns.push({ ...items[i * 3], x: x0, y: yy, w: bw, h: 46 }, { ...items[i * 3 + 1], x: x0 + bw + gap, y: yy, w: tw, h: 46 }, { ...items[i * 3 + 2], x: x0 + bw + gap + tw + gap, y: yy, w: bw, h: 46 });
+    });
+  });
+  btns.push({ label: '✕ Ocultar menú (X)', x: MW - 330, y: 22, w: 306, h: 48, act: () => toggleVrMenu(), small: true });
   return btns;
 }
 function drawMenu() {
   menuButtons = layoutMenu();
   const g = menuCanvas.getContext('2d');
   g.clearRect(0, 0, MW, MH);
-  g.fillStyle = 'rgba(12,15,20,.93)'; g.beginPath(); g.roundRect(0, 0, MW, MH, 28); g.fill();
-  g.fillStyle = '#ff7a2f'; g.font = '600 44px system-ui'; g.fillText('Starship VR — menú', 30, 62);
+  g.fillStyle = 'rgba(12,15,20,.9)'; g.beginPath(); g.roundRect(0, 0, MW, MH, 30); g.fill();
+  g.fillStyle = '#ff7a2f'; g.font = '600 42px system-ui'; g.fillText('Starship VR — menú', 26, 60);
+  g.fillStyle = '#8a94a3'; g.font = '24px system-ui'; g.fillText('Apuntá con el control y apretá el gatillo', 470, 58);
   for (const b of menuButtons) {
-    if (b.title) { g.fillStyle = '#8a94a3'; g.font = '600 26px system-ui'; g.fillText(b.title.toUpperCase(), 32, b.y + 30); continue; }
-    const on = b.on?.(), hov = menuHover === b.label;
-    g.fillStyle = on ? '#3a2414' : hov ? '#242c38' : '#181d25';
-    g.strokeStyle = on ? '#ff7a2f' : hov ? '#6a7a90' : '#2f3744'; g.lineWidth = 3;
-    g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 12); g.fill(); g.stroke();
-    g.fillStyle = '#e8ecf1'; g.font = (b.small ? '25px' : '28px') + ' system-ui'; g.textBaseline = 'middle';
-    let txt = b.label; while (g.measureText(txt).width > b.w - 24 && txt.length > 4) txt = txt.slice(0, -2) + '…';
-    g.fillText(txt, b.x + 14, b.y + b.h / 2 + 1); g.textBaseline = 'alphabetic';
+    if (b.title) { g.fillStyle = '#8a94a3'; g.font = '600 23px system-ui'; g.fillText(b.title.toUpperCase(), b.x + 2, b.y + 28); continue; }
+    const on = b.on?.(), hov = menuHover === `${b.x},${b.y}`;
+    g.fillStyle = b.info ? '#10141a' : on ? '#3a2414' : hov ? '#28313f' : '#181d25';
+    g.strokeStyle = on ? '#ff7a2f' : hov ? '#8090a8' : '#2f3744'; g.lineWidth = 3;
+    g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 11); g.fill(); g.stroke();
+    g.fillStyle = '#e8ecf1'; g.font = (b.small ? '23px' : '26px') + ' system-ui'; g.textBaseline = 'middle';
+    let txt = b.label; while (g.measureText(txt).width > b.w - 22 && txt.length > 4) txt = txt.slice(0, -2) + '…';
+    g.fillText(txt, b.x + 12, b.y + b.h / 2 + 1); g.textBaseline = 'alphabetic';
   }
   menuTex.needsUpdate = true; vrMenuDirty = false;
 }
@@ -812,23 +856,35 @@ function menuHit(c) {
   if (!hit) return null;
   c.userData.ray.scale.z = hit.distance;
   const px = hit.uv.x * MW, py = (1 - hit.uv.y) * MH;
-  return menuButtons.find(b => !b.title && px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) || null;
+  return menuButtons.find(b => !b.title && !b.info && px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) || null;
 }
-function toggleVrMenu() {
-  vrMenu.visible = !vrMenu.visible;
-  if (vrMenu.visible) {
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion); fwd.y = 0; fwd.normalize();
-    vrMenu.position.copy(camera.position).addScaledVector(fwd, 0.75); vrMenu.position.y = camera.position.y - 0.12;
-    vrMenu.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-fwd.x, -fwd.z));
-    vrMenuDirty = true;
-  }
+function toggleVrMenu(force) {
+  vrMenu.visible = force ?? !vrMenu.visible;
   for (const c of controllers) c.userData.ray.visible = vrMenu.visible;
+  vrMenuDirty = true;
+}
+// coloca los paneles respecto de la cabeza: el menú adelante-abajo, la telemetría a la derecha; giran con el cuerpo
+const _hq = new THREE.Euler(0, 0, 0, 'YXZ');
+function placeVrPanels(dt) {
+  _hq.setFromQuaternion(camera.quaternion, 'YXZ');
+  const yaw = _hq.y;
+  if (menuAnchorYaw === null) menuAnchorYaw = yaw;
+  let d = Math.atan2(Math.sin(yaw - menuAnchorYaw), Math.cos(yaw - menuAnchorYaw));
+  if (Math.abs(d) > 0.6) menuAnchorYaw += (d - Math.sign(d) * 0.6) * Math.min(1, dt * 5) + Math.sign(d) * 0.0;   // zona muerta ±35°
+  const head = camera.position;
+  const put = (mesh, yawOff, dist, dy, tilt) => {
+    const a = menuAnchorYaw + yawOff;
+    mesh.position.set(head.x - Math.sin(a) * dist, head.y + dy, head.z - Math.cos(a) * dist);
+    mesh.rotation.set(0, 0, 0); mesh.rotation.order = 'YXZ'; mesh.rotation.y = a; mesh.rotation.x = tilt;
+  };
+  put(vrMenu, 0, 0.72, -0.42, -0.62);
+  put(infoPanel, -0.95, 0.7, -0.18, -0.25);
 }
 // --- panel de telemetría en VR
-const panelCanvas = document.createElement('canvas'); panelCanvas.width = 640; panelCanvas.height = 420;
+const panelCanvas = document.createElement('canvas'); panelCanvas.width = 680; panelCanvas.height = 900;
 const panelTex = new THREE.CanvasTexture(panelCanvas); panelTex.colorSpace = THREE.SRGBColorSpace;
-const infoPanel = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.3675), new THREE.MeshBasicMaterial({ map: panelTex, transparent: true, depthTest: false }));
-infoPanel.position.set(0, 0.95, -0.75); infoPanel.rotation.x = -0.55; infoPanel.renderOrder = 10; infoPanel.visible = false; rig.add(infoPanel);
+const infoPanel = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46 * 900 / 680), new THREE.MeshBasicMaterial({ map: panelTex, transparent: true, depthTest: false }));
+infoPanel.renderOrder = 10; infoPanel.visible = false; rig.add(infoPanel);
 const prevBtn = {};
 function pollGamepads(dt) {
   const sess = renderer.xr.getSession(); if (!sess) return;
@@ -857,24 +913,26 @@ function pollGamepads(dt) {
     }
     gp.buttons.forEach((b, k) => pb[k] = b.pressed);
   }
+  placeVrPanels(dt);
   if (vrMenu.visible) {
     let hov = null;
-    for (const c of controllers) { const b = menuHit(c); if (b) hov = b.label; else c.userData.ray.scale.z = 3; }
+    for (const c of controllers) { const b = menuHit(c); if (b) hov = `${b.x},${b.y}`; else c.userData.ray.scale.z = 3; }
     if (hov !== menuHover) { menuHover = hov; vrMenuDirty = true; }
     if (vrMenuDirty) drawMenu();
   }
 }
 function drawPanel(lines) {
-  const g = panelCanvas.getContext('2d');
-  g.clearRect(0, 0, 640, 420);
-  g.fillStyle = 'rgba(10,12,16,.84)'; g.beginPath(); g.roundRect(0, 0, 640, 420, 24); g.fill();
-  let y = 50;
+  const g = panelCanvas.getContext('2d'), W = panelCanvas.width, H = panelCanvas.height;
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = 'rgba(10,12,16,.86)'; g.beginPath(); g.roundRect(0, 0, W, H, 24); g.fill();
+  let y = 44;
   for (const l of lines) {
-    if (l.head) { g.fillStyle = l.color; g.font = '600 30px system-ui'; g.fillText(l.head, 24, y); y += 40; continue; }
-    g.font = '25px ui-monospace, monospace'; g.fillStyle = '#8a94a3'; g.fillText(l[0], 24, y);
-    g.fillStyle = '#e8ecf1'; g.textAlign = 'right'; g.fillText(l[1], 616, y); g.textAlign = 'left'; y += 32;
+    if (y > H - 50) break;
+    if (l.head) { y += 6; g.fillStyle = l.color; g.font = '600 27px system-ui'; g.fillText(l.head, 20, y); y += 34; continue; }
+    g.font = '22px ui-monospace, monospace'; g.fillStyle = '#8a94a3'; g.fillText(l[0], 20, y);
+    g.fillStyle = '#e8ecf1'; g.textAlign = 'right'; g.fillText(l[1], W - 20, y); g.textAlign = 'left'; y += 28;
   }
-  g.fillStyle = '#8a94a3'; g.font = '21px system-ui'; g.fillText(`Vista: ${VIEWS[viewIdx].name}`, 24, 400);
+  g.fillStyle = '#8a94a3'; g.font = '20px system-ui'; g.fillText(`Vista: ${VIEWS[viewIdx].name}`, 20, H - 18);
   panelTex.needsUpdate = true;
 }
 
@@ -1089,28 +1147,54 @@ function frame() {
     hudT = 0;
     const blocks = [], vr = [];
     const tag = (paused ? ' · pausa' : '') + (timeScale !== 1 ? ` · ×${String(timeScale).replace('.', ',')}` : '');
+    const mach = (v, h) => v / Math.sqrt(1.4 * 287 * Math.max(288.15 - 0.0065 * Math.max(h, 0), 216.65));
     if (hasShip()) {
-      const vh = Math.hypot(S.vx, S.vz);
+      const vh = Math.hypot(S.vx, S.vz), vt = Math.hypot(S.vx, S.vy, S.vz), m = SIM_CFG.M;
       const waiting = !shipStarted ? `En espera (sale en ${fmt(Math.max(shipDelay - simT, 0))} s)` : SHIP_PH[S.phase];
-      const rows = !shipStarted ? [] : [['Altitud', fmt(Math.max(S.y - 0.15, 0)) + ' m'], ['Vel. vert. / horiz.', fmt(S.vy, 1) + ' / ' + fmt(vh, 1) + ' m/s'],
-        ['Actitud', fmt(S.pitch, 0) + '°'], ['Raptor', S.nEng ? `${S.nEng} × ${fmt(S.thr * 100)} %` : '—'], ['Distancia · sonido', `${fmt(dShip)} m · ${fmt(dShip / 343, 1)} s`]];
+      const fAvg = (fw) => { const f = flaps.filter(x => x.fwd === fw); return f.length ? f.reduce((a, x) => a + Math.abs(x.piv.rotation.y), 0) / f.length / DEG : 0; };
+      const rows = !shipStarted ? [] : [
+        ['Altitud', fmt(Math.max(S.y - 0.15, 0)) + ' m'],
+        ['Vel. vert. / horiz.', fmt(S.vy, 1) + ' / ' + fmt(vh, 1) + ' m/s'],
+        ['Mach · presión dinámica', `${fmt(mach(vt, S.y), 2)} · ${fmt((S.q || 0) / 1000, 1)} kPa`],
+        ['Actitud · flaps del./tras.', `${fmt(S.pitch, 0)}° · ${fmt(fAvg(true), 0)}° / ${fmt(fAvg(false), 0)}°`],
+        ['Raptor nivel del mar', S.nEng ? `${S.nEng} de 3 × ${fmt(S.thr * 100)} %` : 'apagados'],
+        ['Empuje · T/W', S.nEng ? `${fmt((S.T || 0) / 1e6, 2)} MN · ${fmt((S.T || 0) / (m * 9.81), 2)}` : '—'],
+        ['Carga g (actual / máx.)', `${fmt(S.gLoad || 0, 2)} / ${fmt(S.maxG || 0, 2)} g`],
+        ['Masa · propelente usado', `${fmt(m / 1000)} t · ${fmt((S.prop || 0) / 1000, 2)} t`],
+        ['Distancia al pad (horiz.)', fmt(Math.hypot(S.x, S.z), 1) + ' m'],
+        ['Tiempo estimado al toque', S.phase < 3 && S.vy < -0.5 ? fmt(S.y / -S.vy, 1) + ' s' : '—'],
+        ['Distancia · sonido', `${fmt(dShip)} m · ${fmt(dShip / 343, 1)} s`]];
       if (S.phase === 3) rows.push(['Toque', `${fmt(S.tdV, 1)} m/s a ${fmt(Math.hypot(S.x, S.z), 1)} m`]);
       blocks.push({ cls: 'ship', title: 'NAVE — ' + waiting, rows });
-      vr.push({ head: 'Nave: ' + waiting, color: '#ff7a2f' }, ...rows.slice(0, 4));
+      vr.push({ head: 'Nave: ' + waiting, color: '#ff7a2f' }, ...rows.slice(0, 10));
     }
     if (B || mission === 'ship') {
       const ph = B && B.phase === 1 ? `Quemado de aterrizaje — ${B.nEng} motores` : BOOST_PH[boosterPhaseIdx()];
-      const rows = B ? [['Altura (toberas)', fmt(Math.max(booster.position.y, 0)) + ' m'], ['Velocidad', fmt(B.phase < 3 ? Math.hypot(B.vx, B.vy, B.vz) : 0, 1) + ' m/s'],
-        ['Raptor', B.nEng ? `${B.nEng} × ${fmt(B.thr * 100)} %` : '—'], ['Distancia · sonido', `${fmt(dBoost)} m · ${fmt(dBoost / 343, 1)} s`]] : [];
-      if (B && B.phase >= 3) rows.push(['Captura', `${fmt(B.catchV, 1)} m/s · error ${fmt(B.catchErr * 100)} cm`]);
+      let rows = [];
+      if (B) {
+        const fl = B.phase < 3, vh = fl ? Math.hypot(B.vx, B.vz) : 0, vt = fl ? Math.hypot(B.vx, B.vy, B.vz) : 0, m = BSIM_CFG.M;
+        rows = [
+          ['Altura (toberas)', fmt(Math.max(booster.position.y, 0)) + ' m'],
+          ['Vel. vert. / horiz.', `${fmt(fl ? B.vy : 0, 1)} / ${fmt(vh, 1)} m/s`],
+          ['Mach · presión dinámica', `${fmt(mach(vt, B.y), 2)} · ${fmt(fl ? (B.q || 0) / 1000 : 0, 1)} kPa`],
+          ['Inclinación', fmt(Math.hypot(B.pitch, B.side / DEG), 1) + '°'],
+          ['Raptor', B.nEng ? `${B.nEng} de 33 × ${fmt(B.thr * 100)} %` : '—'],
+          ['Empuje · T/W', B.nEng ? `${fmt((B.T || 0) / 1e6, 1)} MN · ${fmt((B.T || 0) / (m * 9.81), 2)}` : '—'],
+          ['Carga g (actual / máx.)', `${fmt(fl ? B.gLoad || 0 : 1, 2)} / ${fmt(B.maxG || 0, 2)} g`],
+          ['Masa · propelente usado', `${fmt(m / 1000)} t · ${fmt((B.prop || 0) / 1000, 1)} t`],
+          ['Distancia a la torre (horiz.)', fmt(Math.hypot(booster.position.x - B.tx, booster.position.z - B.tz), 1) + ' m'],
+          ['Chopsticks · carro', `${fmt(chop.angle, 1)}° · ${fmt(chop.car.position.y, 1)} m`],
+          ['Distancia · sonido', `${fmt(dBoost)} m · ${fmt(dBoost / 343, 1)} s`]];
+        if (B.phase >= 3) rows.push(['Captura', `${fmt(B.catchV, 1)} m/s · error ${fmt(B.catchErr * 100)} cm`]);
+      }
       blocks.push({ cls: 'booster', title: 'BOOSTER — ' + ph, rows });
-      if (B) vr.push({ head: 'Booster: ' + ph, color: '#4fb3ff' }, ...rows.slice(0, 3));
+      if (B) vr.push({ head: 'Booster: ' + ph, color: '#4fb3ff' }, ...rows.slice(0, 10));
     }
     hudEl.innerHTML = `<div class="row"><span>Misión: ${MISSION_NAMES[mission]}${tag}</span><span>T+${fmt(simT, 1)} s</span></div><div class="sep"></div>` +
       blocks.map(b => `<div class="veh"><div class="ph ${b.cls}">${b.title}</div>` + b.rows.map(([a, c]) => `<div class="row"><span>${a}</span><span>${c}</span></div>`).join('') + '</div>').join('') +
       (eventsLog.length ? '<div class="sep"></div><div class="log">' + eventsLog.slice(-5).map(([t, e]) => `T+${fmt(t, 1)} ${e}`).join('<br>') + '</div>' : '');
     drawGraph();
-    if (infoPanel.visible) drawPanel(vr.slice(0, 9));
+    if (infoPanel.visible) drawPanel(vr);
   }
   renderer.render(scene, camera);
 }

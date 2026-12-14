@@ -8,7 +8,7 @@
   :root { --bg: rgba(10,12,16,.82); --fg: #e8ecf1; --dim: #8a94a3; --acc: #ff7a2f; --acc2: #4fb3ff; --ok: #6fd08c; --line: #262d39; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); }
   canvas { display: block; }
-  #hud { position: fixed; top: 12px; left: 12px; background: var(--bg); padding: 10px 14px; border-radius: 10px; font: 12.5px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; width: 300px; pointer-events: none; }
+  #hud { position: fixed; top: 12px; left: 12px; background: var(--bg); padding: 10px 14px; border-radius: 10px; font: 12px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; width: 340px; pointer-events: none; max-height: calc(100% - 24px); overflow: hidden; }
   #hud .veh { margin-bottom: 6px; }
   #hud .ph { font: 600 14px system-ui, sans-serif; margin-bottom: 2px; }
   #hud .ph.ship { color: var(--acc); } #hud .ph.booster { color: var(--acc2); }
@@ -16,7 +16,7 @@
   #hud .row span:first-child { color: var(--dim); }
   #hud .sep { border-top: 1px solid #2a313d; margin: 6px 0; }
   #hud .log { color: #b9c2cf; font-size: 11.5px; }
-  #hud canvas { margin-top: 6px; width: 300px; height: 96px; border-radius: 6px; background: rgba(0,0,0,.25); }
+  #hud canvas { margin-top: 6px; width: 340px; height: 96px; border-radius: 6px; background: rgba(0,0,0,.25); }
   #side { position: fixed; top: 12px; right: 12px; width: 290px; background: var(--bg); border-radius: 10px; padding: 6px 10px 10px; max-height: calc(100% - 24px); overflow-y: auto; scrollbar-width: thin; }
   #side details { border-bottom: 1px solid var(--line); padding: 4px 0 6px; }
   #side details:last-child { border-bottom: 0; }
@@ -58,7 +58,7 @@
 <div id="start"><div class="card">
   <h1>Starship — regreso a Starbase</h1>
   <p>Escala real: nave de 50 m, booster Super Heavy de 68 m, torre de 146 m. El sonido llega con el retardo real según la distancia (343 m/s), incluido el estampido sónico del booster.</p>
-  <p>En PC: arrastrá con el mouse para mirar, WASD para caminar, 1–9/0 para cambiar de vista, <b>M</b> para el menú. En Quest: botón <b>ENTRAR A VR</b> abajo; el botón <b>X</b> abre el menú y se apunta con el control.</p>
+  <p>En PC: arrastrá con el mouse para mirar, WASD para caminar, 1–9/0 para cambiar de vista, <b>M</b> para el menú. En Quest: botón <b>ENTRAR A VR</b> abajo; el menú completo queda siempre a tu alcance (mirá hacia abajo) y se usa apuntando con el control y el gatillo.</p>
   <div class="modes">
     <button data-m="ship">Nave<small>Caída panza abajo desde 6 km, giro y aterrizaje en el pad.</small></button>
     <button data-m="booster">Booster<small>Regreso del Super Heavy, quemado 13→5→3 motores y captura con los chopsticks.</small></button>
@@ -92,6 +92,12 @@
     <label class="sl">Modo Ambos: la nave sale a los <b id="delayV">30 s</b></label><input type="range" id="delay" min="0" max="90" step="5" value="30">
     <div class="note">Se aplica al reiniciar.</div>
   </details>
+  <details><summary>Parámetros de las naves</summary>
+    <label class="sl">Masa de aterrizaje de la nave <b id="pShipMV">115 t</b></label><input type="range" id="pShipM" min="100" max="140" step="5" value="115">
+    <label class="sl">Altura de encendido de la nave <b id="pShipHV">470 m</b></label><input type="range" id="pShipH" min="460" max="700" step="10" value="470">
+    <label class="sl">Masa de aterrizaje del booster <b id="pBoostMV">260 t</b></label><input type="range" id="pBoostM" min="200" max="300" step="10" value="260">
+    <div class="note">Fijos: Raptor 2,3 MN a nivel del mar, Isp 327 s, mínimo 40 % (30 % en los 3 centrales del booster). Nave: 3 Raptor de nivel del mar (los 3 de vacío no se usan). Booster: 33 Raptor, aterriza con 13 → 5 → 3. Al cambiar un valor se recalcula el guiado y se reinicia.</div>
+  </details>
   <details><summary>Escenario</summary>
     <div class="note">Hora del día:</div>
     <div class="g3" id="tods"></div>
@@ -116,7 +122,7 @@
   </details>
   <details><summary>Sonido</summary>
     <div class="g2"><button id="tSound" class="on">Sonido</button><button id="tDelay" class="on">Retardo físico</button></div>
-    <label class="sl">Volumen <b id="volV">100 %</b></label><input type="range" id="vol" min="0" max="160" step="10" value="100">
+    <label class="sl">Volumen <b id="volV">80 %</b></label><input type="range" id="vol" min="0" max="150" step="10" value="80">
     <button id="bBoom">💥 Estampido sónico de prueba</button>
     <div class="note">El estampido llega con el retardo real (343 m/s) y sacude la cámara. Con auriculares se nota el paneo izquierda/derecha.</div>
   </details>
@@ -124,7 +130,7 @@
     <button onclick="document.getElementById('fileGlb').click()">📂 Cargar otro modelo de nave (.glb)</button>
     <input type="file" id="fileGlb" accept=".glb,.gltf">
     <div class="note"><b>PC:</b> arrastrar = mirar · rueda = zoom · WASD = caminar (Shift rápido) · Q/E = bajar/subir · 1–9, 0 = vistas · R = reiniciar · G = cerca del encendido · Espacio = pausa · F = seguir · +/− = tiempo · M = menú · H = telemetría</div>
-    <div class="note"><b>Quest:</b> X = menú (apuntar y gatillo) · gatillo der./izq. = vista siguiente/anterior · A = reiniciar · B = pausa · Y = cerca del encendido · stick izq. = caminar · stick der. = girar · click stick izq. = telemetría</div>
+    <div class="note"><b>Quest:</b> el menú completo queda siempre adelante-abajo y gira con tu cuerpo; se usa apuntando con el control y gatillo (X lo oculta/muestra) · gatillo der./izq. = vista siguiente/anterior · A = reiniciar · B = pausa · Y = cerca del encendido · stick izq. = caminar · stick der. = girar · click stick izq. = telemetría</div>
   </details>
 </div>
 

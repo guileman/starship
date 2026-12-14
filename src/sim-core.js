@@ -1,11 +1,13 @@
 // ===== SIM-CORE (física del descenso de Starship) =====
 // Ejes: x = este, y = arriba, z = sur. Pad en el origen. Unidades SI.
 const SIM_AIM = { x: -145, v: 0 };
+const SIM_CFG = { M: 115000, hIgn: 470 };   // parámetros editables desde el menú
 const SIM = (() => {
-  const G = 9.81, M = 115000, TMAX = 2.3e6, TMIN = 0.40;
+  const G = 9.81, TMAX = 2.3e6, TMIN = 0.40, ISP_G0 = 327 * 9.80665;
+  let M = SIM_CFG.M;
   const D = 9, L = 50.3, DEG = Math.PI / 180;
   const PAD = { x: 0, z: 0, y: 0.15 };
-  const H_IGN = 470;          // altura de encendido (base de la nave)
+  let H_IGN = SIM_CFG.hIgn;   // altura de encendido (base de la nave)
   const FLIP_T = 4.8;         // duración del giro [s]
   const rho = h => 1.225 * Math.exp(-Math.max(h, 0) / 8500);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -32,6 +34,7 @@ const SIM = (() => {
     return [Math.sin(p), Math.cos(p) * Math.cos(s), Math.cos(p) * Math.sin(s)];
   }
   function step(S, dt) {
+    M = SIM_CFG.M; H_IGN = SIM_CFG.hIgn;
     if (S.phase === 3) { S.landedT += dt; S.t += dt; S.thr = 0; S.nEng = 0; return; }
     S.t += dt;
     const h = S.y - PAD.y;
@@ -44,7 +47,7 @@ const SIM = (() => {
       const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
       const CdA = 0.55 * D * L * 0.85 * sinA + 0.6 * Math.PI * (D / 2) ** 2 * Math.abs(cosA);
       const q = 0.5 * rho(S.y) * v * v;
-      S.maxQ = Math.max(S.maxQ, q);
+      S.maxQ = Math.max(S.maxQ, q); S.q = q;
       fx -= q * CdA * S.vx / v; fy -= q * CdA * S.vy / v; fz -= q * CdA * S.vz / v;
     }
     let T = 0;
@@ -120,10 +123,13 @@ const SIM = (() => {
         T = S.nEng * S.thr * TMAX;
       }
     }
+    // telemetría: empuje, carga g (fuerzas no gravitatorias), propelente consumido
+    S.T = T; S.prop = (S.prop || 0) + T / ISP_G0 * dt;
     if (T > 0) {
       [bx, by, bz] = bodyAxis(S);
       fx += T * bx; fy += T * by; fz += T * bz;
     }
+    S.gLoad = Math.hypot(fx, fy + M * G, fz) / (M * G); S.maxG = Math.max(S.maxG || 0, S.gLoad);
     S.vx += fx / M * dt; S.vy += fy / M * dt; S.vz += fz / M * dt;
     S.x += S.vx * dt; S.y += S.vy * dt; S.z += S.vz * dt;
     const gnd = Math.hypot(S.x - PAD.x, S.z - PAD.z) < 26 ? PAD.y : 0;
@@ -134,7 +140,15 @@ const SIM = (() => {
       S.events.push(['touchdown', S.t]);
     }
   }
-  return { create, nearFlip, step, bodyAxis, PAD, H_IGN, M, TMAX, L, D, G };
+  // reajusta el punto de mira de la caída panza abajo cuando cambian masa o altura de encendido
+  function autoTune(h0 = 6000) {
+    let best = null;
+    const run = () => { const S = create(h0); while (S.phase < 3 && S.t < 300) step(S, 1 / 60); return Math.hypot(S.x, S.z) + 6 * S.tdV + (S.phase < 3 ? 1e4 : 0); };
+    for (let x = -500; x <= 400; x += 20) { SIM_AIM.x = x; const e = run(); if (!best || e < best.e) best = { x, e }; }
+    for (let x = best.x - 15; x <= best.x + 15; x += 5) { SIM_AIM.x = x; const e = run(); if (e < best.e) best = { x, e }; }
+    SIM_AIM.x = best.x; return best;
+  }
+  return { create, nearFlip, step, autoTune, bodyAxis, PAD, TMAX, L, D, G, get M() { return SIM_CFG.M; } };
 })();
 // ===== FIN SIM-CORE =====
-if (typeof module !== 'undefined') module.exports = { SIM, SIM_AIM };
+if (typeof module !== 'undefined') module.exports = { SIM, SIM_AIM, SIM_CFG };

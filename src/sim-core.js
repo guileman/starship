@@ -12,8 +12,9 @@ const SIM = (() => {
   const ss = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
   function create(h0 = 6000) {
+    const k = Math.min(h0 / 6000, 1.4);
     return {
-      t: 0, phase: 0, x: 2000, y: h0, z: -120, vx: -40, vy: -128, vz: 3,
+      t: 0, phase: 0, x: SIM_AIM.x + (2000 - SIM_AIM.x) * k, y: h0, z: -120 * k, vx: -40, vy: -128, vz: 3,
       pitch: 90, side: 0, nEng: 0, thr: 0, flipT: 0, landedT: 0,
       flap: 0, tdV: 0, ign: [0, 0, 0], maxQ: 0, events: []
     };

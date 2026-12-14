@@ -1,8 +1,9 @@
-import base64, re, sys, os
+import base64, os
 root=os.path.dirname(os.path.abspath(__file__))
-src=open(f'{root}/src/index.src.html').read()
-core=open(f'{root}/src/sim-core.js').read()
-glb=base64.b64encode(open(f'{root}/assets/starbase_model.glb','rb').read()).decode()
-out=src.replace('// __SIM_CORE__', core).replace('__GLB_B64__', glb)
-open(f'{root}/index.html','w').write(out)
-print('index.html', round(len(out)/1e6,2), 'MB')
+rd=lambda p: open(os.path.join(root,p)).read()
+b64=lambda p: base64.b64encode(open(os.path.join(root,p),'rb').read()).decode()
+html=rd('src/part-head.html')+rd('src/part-mid.js')+rd('src/part-tail.js')+'\n</script>\n</body>\n</html>\n'
+html=html.replace('// __SIM_CORE__', rd('src/sim-core.js')).replace('// __BOOSTER_CORE__', rd('src/booster-core.js'))
+html=html.replace('__GLB_B64__', b64('assets/starbase_model.glb')).replace('__BOOSTER_B64__', b64('assets/booster_model.glb'))
+open(os.path.join(root,'index.html'),'w').write(html)
+print('index.html', round(len(html)/1e6,2), 'MB')

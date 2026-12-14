@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starship VR — Aterrizaje y captura en Starbase</title>
+<style>
+  :root { --bg: rgba(10,12,16,.82); --fg: #e8ecf1; --dim: #8a94a3; --acc: #ff7a2f; --acc2: #4fb3ff; --ok: #6fd08c; --line: #262d39; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); }
+  canvas { display: block; }
+  #hud { position: fixed; top: 12px; left: 12px; background: var(--bg); padding: 10px 14px; border-radius: 10px; font: 12.5px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; width: 300px; pointer-events: none; }
+  #hud .veh { margin-bottom: 6px; }
+  #hud .ph { font: 600 14px system-ui, sans-serif; margin-bottom: 2px; }
+  #hud .ph.ship { color: var(--acc); } #hud .ph.booster { color: var(--acc2); }
+  #hud .row { display: flex; justify-content: space-between; gap: 14px; }
+  #hud .row span:first-child { color: var(--dim); }
+  #hud .sep { border-top: 1px solid #2a313d; margin: 6px 0; }
+  #hud .log { color: #b9c2cf; font-size: 11.5px; }
+  #hud canvas { margin-top: 6px; width: 300px; height: 96px; border-radius: 6px; background: rgba(0,0,0,.25); }
+  #side { position: fixed; top: 12px; right: 12px; width: 290px; background: var(--bg); border-radius: 10px; padding: 6px 10px 10px; max-height: calc(100% - 24px); overflow-y: auto; scrollbar-width: thin; }
+  #side details { border-bottom: 1px solid var(--line); padding: 4px 0 6px; }
+  #side details:last-child { border-bottom: 0; }
+  #side summary { cursor: pointer; list-style: none; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); font-weight: 600; padding: 6px 2px; }
+  #side summary::before { content: '▸ '; } #side details[open] summary::before { content: '▾ '; }
+  #side button { display: block; width: 100%; box-sizing: border-box; margin: 3px 0; padding: 6px 9px; border: 1px solid #2c3340; background: #171c24; color: var(--fg); border-radius: 7px; font: 13px system-ui, sans-serif; text-align: left; cursor: pointer; }
+  #side button:hover { border-color: #4a5566; }
+  #side button.on { border-color: var(--acc); background: #2a1c12; }
+  #side .g2, #side .g3, #side .g4, #side .g6 { display: grid; gap: 4px; }
+  #side .g2 { grid-template-columns: 1fr 1fr; } #side .g3 { grid-template-columns: repeat(3, 1fr); } #side .g4 { grid-template-columns: repeat(4, 1fr); } #side .g6 { grid-template-columns: repeat(3, 1fr); }
+  #side .g3 button, #side .g4 button, #side .g6 button { text-align: center; padding: 6px 2px; }
+  #side label.sl { display: block; font-size: 12px; color: #c4ccd8; margin: 8px 2px 2px; }
+  #side label.sl b { float: right; color: var(--fg); font-weight: 600; font-family: ui-monospace, monospace; }
+  #side input[type=range] { width: 100%; accent-color: var(--acc); }
+  #side select { width: 100%; background: #171c24; color: var(--fg); border: 1px solid #2c3340; border-radius: 7px; padding: 5px; }
+  #side .note { font-size: 11.5px; color: var(--dim); line-height: 1.45; margin: 4px 2px; }
+  #side .note b { color: #c4ccd8; font-weight: 600; }
+  #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(20,24,32,.85), rgba(0,0,0,.95)); z-index: 10; }
+  #start .card { max-width: 620px; padding: 26px 30px; background: #10141b; border: 1px solid #262d39; border-radius: 14px; }
+  #start h1 { margin: 0 0 6px; font-size: 25px; }
+  #start p { color: #aab3c0; line-height: 1.55; margin: 8px 0; font-size: 14px; }
+  #start .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+  #start .modes button { padding: 12px 10px; font-size: 14px; font-weight: 600; border-radius: 9px; border: 1px solid #333c4a; background: #1a2029; color: var(--fg); cursor: pointer; text-align: left; }
+  #start .modes button small { display: block; font-weight: 400; color: #9aa4b2; margin-top: 4px; font-size: 12px; line-height: 1.35; }
+  #start .modes button:hover { border-color: var(--acc); }
+  #start .load { color: var(--dim); font-size: 12px; margin-top: 12px; }
+  #VRButton { z-index: 5; }
+  input[type=file] { display: none; }
+  #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: var(--bg); padding: 8px 16px; border-radius: 9px; font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="start"><div class="card">
+  <h1>Starship — regreso a Starbase</h1>
+  <p>Escala real: nave de 50 m, booster Super Heavy de 68 m, torre de 146 m. El sonido llega con el retardo real según la distancia (343 m/s), incluido el estampido sónico del booster.</p>
+  <p>En PC: arrastrá con el mouse para mirar, WASD para caminar, 1–9/0 para cambiar de vista, <b>M</b> para el menú. En Quest: botón <b>ENTRAR A VR</b> abajo; el botón <b>X</b> abre el menú y se apunta con el control.</p>
+  <div class="modes">
+    <button data-m="ship">Nave<small>Caída panza abajo desde 6 km, giro y aterrizaje en el pad.</small></button>
+    <button data-m="booster">Booster<small>Regreso del Super Heavy, quemado 13→3 y captura con los chopsticks.</small></button>
+    <button data-m="both">Ambos<small>Primero llega el booster y después aterriza la nave.</small></button>
+  </div>
+  <div class="load" id="loadmsg">Cargando modelos…</div>
+</div></div>
+
+<div id="hud"><div id="hudTxt"></div><canvas id="graph" width="600" height="192"></canvas></div>
+<div id="toast"></div>
+<div id="side">
+  <details open><summary>Misión</summary>
+    <div class="g3" id="missions"></div>
+    <div class="g2"><button id="bRestart">⟲ Reiniciar</button><button id="bNear">⏭ Cerca del encendido</button></div>
+  </details>
+  <details open><summary>Punto de vista</summary><div id="views"></div></details>
+  <details open><summary>Tiempo</summary>
+    <div class="g2"><button id="bPause">⏸ Pausa</button><button id="bStep">+1 s</button></div>
+    <div class="g6" id="speeds"></div>
+  </details>
+  <details><summary>Cámara</summary>
+    <div class="note">Seguir con la mirada:</div>
+    <div class="g4" id="follows"></div>
+    <label class="sl">Campo de visión <b id="fovV">70°</b></label><input type="range" id="fov" min="20" max="100" value="70">
+    <label class="sl">Altura de ojos <b id="eyeV">1,70 m</b></label><input type="range" id="eye" min="0.3" max="2.5" step="0.05" value="1.7">
+  </details>
+  <details><summary>Condiciones iniciales</summary>
+    <label class="sl">Altura inicial de la nave <b id="hShipV">6,0 km</b></label><input type="range" id="hShip" min="3" max="9" step="0.5" value="6">
+    <label class="sl">Altura inicial del booster <b id="hBoosterV">7,0 km</b></label><input type="range" id="hBooster" min="4" max="10" step="0.5" value="7">
+    <label class="sl">Modo Ambos: la nave sale a los <b id="delayV">30 s</b></label><input type="range" id="delay" min="0" max="90" step="5" value="30">
+    <div class="note">Se aplica al reiniciar.</div>
+  </details>
+  <details><summary>Escenario</summary>
+    <div class="note">Hora del día:</div>
+    <div class="g3" id="tods"></div>
+    <label class="sl">Viento <b id="windV">4 m/s</b></label><input type="range" id="wind" min="0" max="15" step="1" value="4">
+    <label class="sl">Viene desde</label>
+    <select id="windDir"><option value="0">Norte</option><option value="45">Noreste</option><option value="90" selected>Este (brisa del Golfo)</option><option value="135">Sudeste</option><option value="180">Sur</option><option value="225">Sudoeste</option><option value="270">Oeste</option><option value="315">Noroeste</option></select>
+  </details>
+  <details><summary>Efectos y gráficos</summary>
+    <div class="g2">
+      <button id="tDust" class="on">Polvo y vapor</button><button id="tVent" class="on">Venteo</button>
+      <button id="tLegs" class="on">Patas de la nave</button><button id="tShadows" class="on">Sombras</button>
+      <button id="tPeople" class="on">Personas</button><button id="tHud" class="on">Telemetría</button>
+    </div>
+    <div class="note">Resolución:</div>
+    <div class="g3" id="resos"></div>
+  </details>
+  <details><summary>Sonido</summary>
+    <div class="g2"><button id="tSound" class="on">Sonido</button><button id="tDelay" class="on">Retardo físico</button></div>
+    <label class="sl">Volumen <b id="volV">80 %</b></label><input type="range" id="vol" min="0" max="100" value="80">
+  </details>
+  <details><summary>Modelo y ayuda</summary>
+    <button onclick="document.getElementById('fileGlb').click()">📂 Cargar otro modelo de nave (.glb)</button>
+    <input type="file" id="fileGlb" accept=".glb,.gltf">
+    <div class="note"><b>PC:</b> arrastrar = mirar · rueda = zoom · WASD = caminar (Shift rápido) · Q/E = bajar/subir · 1–9, 0 = vistas · R = reiniciar · G = cerca del encendido · Espacio = pausa · F = seguir · +/− = tiempo · M = menú · H = telemetría</div>
+    <div class="note"><b>Quest:</b> X = menú (apuntar y gatillo) · gatillo der./izq. = vista siguiente/anterior · A = reiniciar · B = pausa · Y = cerca del encendido · stick izq. = caminar · stick der. = girar · click stick izq. = telemetría</div>
+  </details>
+</div>
+
+<script>
+// __SIM_CORE__
+// __BOOSTER_CORE__
+</script>
+<script>window.STARBASE_GLB_B64 = "__GLB_B64__"; window.BOOSTER_GLB_B64 = "__BOOSTER_B64__";</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+

@@ -937,16 +937,16 @@ void main(){
   float d = s * uLen;
   float diamonds = uOuter > 0.5 ? 0.0 : pow(0.5 + 0.5*cos(d * 6.2832 / 2.1), 6.0) * smoothstep(0.75, 0.05, s);
   float flick = 0.85 + 0.15 * h(floor(uT*60.0) + vUv.x*7.0);
-  float fall = pow(1.0 - s, uOuter > 0.5 ? 1.6 : 1.1);
-  vec3 core = vec3(0.45, 0.5, 1.0), hot = vec3(1.0, 0.78, 0.6), tail = vec3(0.9, 0.35, 0.45);
-  vec3 c = mix(core, tail, smoothstep(0.1, 0.9, s));
+  float fall = pow(1.0 - s, uOuter > 0.5 ? 1.1 : 0.75);
+  vec3 core = vec3(0.62, 0.66, 1.0), hot = vec3(1.0, 0.88, 0.65), tail = vec3(1.0, 0.52, 0.22);
+  vec3 c = uOuter > 0.5 ? vec3(1.0, 0.62, 0.3) : mix(core, tail, smoothstep(0.04, 0.6, s));
   c = mix(c, hot, diamonds);
-  float a = (uOuter > 0.5 ? 0.35 : 1.0) * edge * fall * flick * uThr + diamonds * 0.7 * uThr;
+  float a = (uOuter > 0.5 ? 0.8 : 1.3) * edge * fall * flick * uThr + diamonds * 0.6 * uThr;
   a *= smoothstep(0.0, 0.03, s + 0.02);
-  gl_FragColor = vec4(c * a * 2.4, a);
+  gl_FragColor = vec4(c * a * 4.2, a);
 }`;
-const plumeGeoIn = new THREE.CylinderGeometry(0.64, 1.25, 1, 18, 1, true); plumeGeoIn.translate(0, -0.5, 0);
-const plumeGeoOut = new THREE.CylinderGeometry(0.8, 3.2, 1, 18, 1, true); plumeGeoOut.translate(0, -0.5, 0);
+const plumeGeoIn = new THREE.CylinderGeometry(0.66, 1.9, 1, 18, 1, true); plumeGeoIn.translate(0, -0.5, 0);
+const plumeGeoOut = new THREE.CylinderGeometry(0.9, 5.6, 1, 18, 1, true); plumeGeoOut.translate(0, -0.5, 0);
 function makePlume(parent, x, y, z) {
   const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
   const mk = (geo, outer) => {
@@ -958,7 +958,7 @@ function makePlume(parent, x, y, z) {
 }
 function updatePlume(p, target, dt, t, lenK = 1) {
   p.on = lerp(p.on, target, Math.min(1, dt * 12 + (target === 0 ? dt * 6 : 0)));
-  const L = (8 + 30 * p.on) * lenK;
+  const L = (16 + 60 * p.on) * lenK;                      // chorro largo (≈ 75 m a plena potencia)
   p.inner.scale.set(1, L, 1); p.outer.scale.set(1, L * 0.8, 1);
   p.inner.material.uniforms.uThr.value = p.outer.material.uniforms.uThr.value = p.on;
   p.inner.material.uniforms.uLen.value = L;
@@ -1027,6 +1027,99 @@ function updateParticles(dt) {
   pGeo.attributes.position.needsUpdate = pGeo.attributes.aSize.needsUpdate = pGeo.attributes.aAlpha.needsUpdate = pGeo.attributes.aCol.needsUpdate = true;
 }
 function clearParticles() { pMax.fill(0); pAlpha.fill(0); pSize.fill(0); }
+
+// ---------------------------------------------------------------- fuego: llamaradas que escapan del faldón y suben
+const FN = 2400;
+const fPos = new Float32Array(FN * 3), fVel = new Float32Array(FN * 3), fLife = new Float32Array(FN), fMax = new Float32Array(FN);
+const fSize = new Float32Array(FN), fS1 = new Float32Array(FN), fAlpha = new Float32Array(FN), fCol = new Float32Array(FN * 3);
+let fHead = 0, fireLightS = 0, fireLightB = 0;
+const fGeo = new THREE.BufferGeometry();
+fGeo.setAttribute('position', new THREE.BufferAttribute(fPos, 3).setUsage(THREE.DynamicDrawUsage));
+fGeo.setAttribute('aSize', new THREE.BufferAttribute(fSize, 1).setUsage(THREE.DynamicDrawUsage));
+fGeo.setAttribute('aAlpha', new THREE.BufferAttribute(fAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+fGeo.setAttribute('aCol', new THREE.BufferAttribute(fCol, 3).setUsage(THREE.DynamicDrawUsage));
+const fMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uScale: pMat.uniforms.uScale },
+  vertexShader: `attribute float aSize; attribute float aAlpha; attribute vec3 aCol; uniform float uScale; varying float vA; varying vec3 vC;
+    void main(){ vA=aAlpha; vC=aCol; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=min(aSize*uScale/max(-mv.z,0.5),2048.0); gl_Position=projectionMatrix*mv; }`,
+  fragmentShader: `varying float vA; varying vec3 vC;
+    void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d)*2.0; if(r>1.0) discard;
+      float core = pow(1.0-r, 1.6); float a = vA*core;
+      vec3 c = mix(vC, vec3(1.0,0.95,0.8), core*core*0.6);
+      gl_FragColor = vec4(c*a*2.2, a); }`
+});
+const fire = new THREE.Points(fGeo, fMat); fire.frustumCulled = false; scene.add(fire);
+function spawnFire(x, y, z, vx, vy, vz, life, s1) {
+  const i = fHead; fHead = (fHead + 1) % FN;
+  fPos[i * 3] = x; fPos[i * 3 + 1] = y; fPos[i * 3 + 2] = z; fVel[i * 3] = vx; fVel[i * 3 + 1] = vy; fVel[i * 3 + 2] = vz;
+  fLife[i] = 0; fMax[i] = life; fS1[i] = s1;
+}
+function updateFire(dt) {
+  for (let i = 0; i < FN; i++) {
+    if (fMax[i] <= 0) { fAlpha[i] = 0; fSize[i] = 0; continue; }
+    fLife[i] += dt; const t = fLife[i] / fMax[i];
+    if (t >= 1) {
+      fMax[i] = 0; fAlpha[i] = 0; fSize[i] = 0;
+      if (fxDust && Math.random() < 0.5) { const g = 0.22 + Math.random() * 0.12; spawn(fPos[i * 3], fPos[i * 3 + 1], fPos[i * 3 + 2], fVel[i * 3] * 0.3, 2 + Math.random() * 2, fVel[i * 3 + 2] * 0.3, 3 + Math.random() * 3, fS1[i] * 0.6, fS1[i] * 2.2, g, g * 0.97, g * 0.95, 1); } // humo negro
+      continue;
+    }
+    // el fuego frena contra el aire y sube por flotación (como una fogata)
+    const e = Math.exp(-2.2 * dt);
+    fVel[i * 3] = WIND.x + (fVel[i * 3] - WIND.x) * e; fVel[i * 3 + 2] = WIND.z + (fVel[i * 3 + 2] - WIND.z) * e;
+    fVel[i * 3 + 1] = fVel[i * 3 + 1] * Math.exp(-0.9 * dt) + 14 * dt;
+    fPos[i * 3] += fVel[i * 3] * dt; fPos[i * 3 + 1] += fVel[i * 3 + 1] * dt; fPos[i * 3 + 2] += fVel[i * 3 + 2] * dt;
+    fSize[i] = fS1[i] * (0.25 + 0.75 * Math.pow(Math.sin(Math.PI * Math.min(t * 1.15, 1)), 0.6));   // crece y se extingue
+    fAlpha[i] = 0.75 * (1 - sstep(0.55, 1, t)) * sstep(0, 0.05, t);
+    // color: blanco-amarillo → naranja → rojo oscuro
+    const r = 1, g = lerp(0.85, 0.28, sstep(0.05, 0.6, t)), b = lerp(0.45, 0.04, sstep(0.0, 0.4, t));
+    fCol[i * 3] = r * (1 - 0.45 * sstep(0.6, 1, t)); fCol[i * 3 + 1] = g * (1 - 0.6 * sstep(0.6, 1, t)); fCol[i * 3 + 2] = b;
+  }
+  fGeo.attributes.position.needsUpdate = fGeo.attributes.aSize.needsUpdate = fGeo.attributes.aAlpha.needsUpdate = fGeo.attributes.aCol.needsUpdate = true;
+}
+function clearFire() { fMax.fill(0); fAlpha.fill(0); fSize.fill(0); }
+// ráfagas aleatorias: cada una dura 1–2 s y sale por un sector del faldón
+const flS = { next: 0.3, bursts: [] }, flB = { next: 0.3, bursts: [] };
+const _v = new THREE.Vector3(), _o = new THREE.Vector3();
+function updateFlares(st, obj, intensity, radius, yLocal, vel, dt) {
+  let light = 0;
+  if (intensity > 0) {
+    st.next -= dt;
+    if (st.next <= 0) {
+      st.next = (0.25 + Math.random() * 1.1) / intensity;
+      st.bursts.push({ az: Math.random() * Math.PI * 2, t: 0, dur: 1 + Math.random(), power: (0.6 + Math.random() * 0.8) * intensity, y: yLocal + (Math.random() - 0.3) * 3 });
+    }
+  }
+  for (let k = st.bursts.length - 1; k >= 0; k--) {
+    const b = st.bursts[k]; b.t += dt;
+    if (b.t > b.dur) { st.bursts.splice(k, 1); continue; }
+    const env = Math.sin(Math.PI * b.t / b.dur);                       // la llamarada crece y se apaga
+    light += env * b.power * 9000;
+    const n = Math.floor(env * b.power * 90 * dt + Math.random());
+    for (let j = 0; j < n; j++) {
+      const az = b.az + (Math.random() - 0.5) * 0.7;
+      _o.set(Math.cos(az) * radius, b.y + Math.random() * 1.5, Math.sin(az) * radius); obj.localToWorld(_o);
+      _v.set(Math.cos(az), 0, Math.sin(az)).applyQuaternion(obj.quaternion);
+      const sp = 6 + Math.random() * 10;
+      spawnFire(_o.x, _o.y, _o.z, vel[0] + _v.x * sp, vel[1] + _v.y * sp + 2 + Math.random() * 3, vel[2] + _v.z * sp, 1 + Math.random(), (3 + Math.random() * 4) * b.power);
+    }
+  }
+  return light;
+}
+// humo/vapor en la cola de los chorros (más denso cerca del suelo)
+function plumeSmoke(obj, plumes, thr, noz, dt) {
+  if (thr < 0.05) return;
+  const agl = obj.position.y;
+  const k = agl < 800 ? 1 : Math.max(0, 1 - (agl - 800) / 1500);
+  let n = Math.floor(thr * 7 * k * dt * 10 + Math.random());
+  const L = plumes[0].inner.scale.y;
+  while (n-- > 0) {
+    const p = plumes[Math.floor(Math.random() * plumes.length)]; if (!p.g.visible) continue;
+    _o.set(p.g.position.x, noz - L * (0.55 + Math.random() * 0.45), p.g.position.z); obj.localToWorld(_o);
+    if (_o.y < 0.5) continue;
+    const g = 0.72 + Math.random() * 0.15;
+    spawn(_o.x + (Math.random() - 0.5) * 4, _o.y, _o.z + (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 6, -4 - Math.random() * 6, (Math.random() - 0.5) * 6, 4 + Math.random() * 4, 5, 16 + Math.random() * 14, g, g * 0.98, g * 0.95, 0);
+  }
+}
 
 // ---------------------------------------------------------------- sonido (retardo físico, estampido sónico)
 // Cadena por vehículo: ruido marrón (rugido) + sub-graves + crepitar → saturación → retardo (d/343) → aire → distancia → paneo → master
@@ -1136,7 +1229,7 @@ function restart(near) {
   if (mission === 'ship') shipStarted = true;
   else if (mission === 'both' && simT >= shipDelay) { shipStarted = true; S = SIM.create(hShip0); while (S.t < simT - shipDelay) SIM.step(S, 1 / 60); }
   boosterSub = 0; ventB = 0; ventS = 0;
-  clearParticles(); scorch = 0; legExt = 0;
+  clearParticles(); clearFire(); flS.bursts.length = flB.bursts.length = 0; scorch = 0; legExt = 0;
   chop.car.position.y = hasBooster() ? CHOP_Y : CHOP_REST;
   chop.set(hasBooster() ? 24 : 0);
   ship.visible = hasShip() && shipStarted;
@@ -1678,14 +1771,14 @@ function frame() {
   legExt = clamp(legExt + (wantLegs - legExt) * Math.min(1, dt * 1.6), 0, 1); setLegs(legExt);
   let thrS = 0;
   shipPlumes.forEach((p, i) => thrS += updatePlume(p, ship.visible && i < S.nEng ? S.thr : 0, dt, tWall));
-  shipLight.intensity = thrS * 9000 * (0.9 + Math.random() * 0.2);
+  shipLight.intensity = thrS * 20000 * (0.85 + Math.random() * 0.3) + fireLightS;
   {
-    const nozH = S.y + NOZZLE_Y * Math.cos(S.pitch * DEG), reach = 10 + 30 * thrS / Math.max(S.nEng, 1);
+    const nozH = S.y + NOZZLE_Y * Math.cos(S.pitch * DEG), reach = 18 + 60 * thrS / Math.max(S.nEng, 1);
     const imp = thrS > 0.05 ? clamp(1 - (nozH - 4) / (reach + 25), 0, 1) : 0;
-    shipSplash.position.set(S.x, groundAt(S.x, S.z) + 0.25, S.z); shipSplash.scale.setScalar(6 + 26 * imp); shipSplash.material.uniforms.uA.value = imp * thrS / 3 * 1.5;
+    shipSplash.position.set(S.x, groundAt(S.x, S.z) + 0.25, S.z); shipSplash.scale.setScalar(8 + 40 * imp); shipSplash.material.uniforms.uA.value = imp * thrS / 3 * 2.4;
     if (dt > 0 && imp > 0) {
       scorch = Math.min(1, scorch + dt * imp * thrS * 0.08 * (Math.hypot(S.x, S.z) < 25 ? 1 : 0));
-      if (fxDust) emitGround(S.x, S.z, groundAt(S.x, S.z) + 0.8, imp, Math.floor(imp * thrS * 95 * dt * 3 + Math.random()), false);
+      if (fxDust) emitGround(S.x, S.z, groundAt(S.x, S.z) + 0.8, imp, Math.floor(imp * thrS * 160 * dt * 3 + Math.random()), false);
     }
   }
   scorchMat.opacity = scorch * 0.85;
@@ -1721,18 +1814,30 @@ function frame() {
     if (!boomDone && B.phase === 0 && B.t > 1.5 && Math.hypot(B.vx, B.vy) > 300) { boomDone = true; playBoom(booster.position.clone(), 'Booster'); }
   }
   boosterPlumes.forEach((p, i) => thrB += updatePlume(p, B && i < B.nEng ? B.thr : 0, dt, tWall, 1.25));
-  boosterLight.intensity = thrB * 5000 * (0.9 + Math.random() * 0.2);
+  boosterLight.intensity = thrB * 11000 * (0.85 + Math.random() * 0.3) + fireLightB;
   {
     const bx = booster.position.x, bz = booster.position.z, nozH = booster.position.y;
-    const reach = 60 * Math.min(1, thrB / 3);
+    const reach = 120 * Math.min(1, thrB / 3);
     const imp = thrB > 0.05 ? clamp(1 - (nozH - 5) / (reach + 30), 0, 1) : 0;
     const gy = groundAt(bx, bz);
-    boosterSplash.position.set(bx, gy + 0.3, bz); boosterSplash.scale.setScalar(10 + 30 * imp); boosterSplash.material.uniforms.uA.value = imp * Math.min(1, thrB / 3) * 1.4;
+    boosterSplash.position.set(bx, gy + 0.3, bz); boosterSplash.scale.setScalar(14 + 46 * imp); boosterSplash.material.uniforms.uA.value = imp * Math.min(1, thrB / 3) * 2.4;
     if (dt > 0 && imp > 0 && fxDust) {
       const nearOLM = Math.hypot(bx - SITE.x, bz - SITE.z) < 25;
-      emitGround(bx, bz, gy + 0.8, imp, Math.floor(imp * Math.min(thrB, 6) * 70 * dt * 3 + Math.random()), nearOLM);  // diluvio: vapor blanco
+      emitGround(bx, bz, gy + 0.8, imp, Math.floor(imp * Math.min(thrB, 6) * 120 * dt * 3 + Math.random()), nearOLM);  // diluvio: vapor blanco
       if (nearOLM) for (let k = 0; k < 2; k++) { const a = Math.random() * 6.28; spawn(SITE.x + Math.cos(a) * 9, 22, SITE.z + Math.sin(a) * 9, Math.cos(a) * 12, 4 + Math.random() * 4, Math.sin(a) * 12, 4, 4, 18, 0.95, 0.95, 0.97, 1); }
     }
+  }
+  // ---------------- llamaradas por los costados y humo de los chorros
+  if (dt > 0) {
+    const shipBurn = ship.visible && S.nEng > 0, shipAfter = S.phase === 3 && ventS < 12;
+    fireLightS = updateFlares(flS, ship, shipBurn ? 1 : shipAfter ? Math.max(0, 1 - ventS / 12) * 0.6 : 0, 4.7, SHIP_Y_OFF + 2.5, [S.vx, S.vy, S.vz], dt);
+    const bBurn = B && B.nEng > 0, bAfter = B && B.phase >= 3 && B.catchT < 10;
+    fireLightB = updateFlares(flB, booster, bBurn ? 1.3 : bAfter ? Math.max(0, 1 - B.catchT / 10) * 0.7 : 0, 4.95, 2.5, B && B.phase < 3 ? [B.vx, B.vy, B.vz] : [0, 0, 0], dt);
+    if (fxDust) {
+      plumeSmoke(ship, shipPlumes, thrS, NOZZLE_Y, dt);
+      plumeSmoke(booster, boosterPlumes, thrB, 0.05, dt);
+    }
+    updateFire(dt);
   }
   if (dt > 0) updateParticles(dt);
 

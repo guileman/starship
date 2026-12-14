@@ -1,6 +1,6 @@
 // ===== BOOSTER-CORE (regreso y captura del Super Heavy) =====
 // Ejes: x = este, y = arriba, z = sur. El objetivo es el punto de captura entre los chopsticks.
-const BSIM_AIM = { x: 350, a13: 28 };
+const BSIM_AIM = { x: 40, a13: 26, a5: 16 };
 const BSIM = (() => {
   const G = 9.81, M = 260000, TMAX = 2.3e6, DEG = Math.PI / 180;
   const D = 9, L = 68, A = Math.PI * 20.25;
@@ -9,7 +9,7 @@ const BSIM = (() => {
   const H1 = 220, AF = 1.6;
   // perfiles de velocidad vertical deseada vs altura sobre el punto de captura
   const prof = (hh, ah) => -(0.4 + Math.sqrt(2 * AF * clamp(hh, 0, H1)) + Math.sqrt(2 * ah * Math.max(hh - H1, 0)));
-  const vprof13 = hh => prof(hh, BSIM_AIM.a13), vprof3 = hh => prof(hh, 11);
+  const vprof13 = hh => prof(hh, BSIM_AIM.a13), vprof5 = hh => prof(hh, BSIM_AIM.a5), vprof3 = hh => prof(hh, 11);
   // tiempo restante siguiendo el perfil final (tabla precalculada)
   const TG = []; { let t = 0; for (let h = 0; h <= 4000; h += 5) { TG.push(t); t += 5 / Math.max(-prof(h + 2.5, 11), 0.4); } }
   const tgoProf = hh => { const i = clamp(hh / 5, 0, TG.length - 1.001), k = Math.floor(i); return TG[k] + (TG[k + 1] - TG[k]) * (i - k); };
@@ -62,7 +62,8 @@ const BSIM = (() => {
       if (S.vy < vprof13(hh) && hh < 3500) { S.phase = 1; S.ignited = true; S.events.push(['ign13', S.t]); S.nEng = 13; }
     } else {
       // quemado de aterrizaje: perfil + feed-forward + guiado horizontal hacia la torre
-      const vp = S.phase === 1 ? vprof13 : vprof3;
+      // perfil según la cantidad de motores: 13 (frenado fuerte) → 5 (intermedio) → 3 (control fino y captura)
+      const vp = S.phase === 2 ? vprof3 : S.nEng === 13 ? vprof13 : vprof5;
       const vd = vp(hh);
       const dvdh = (vp(hh + 0.5) - vp(hh - 0.5));
       const ff = clamp(dvdh * S.vy, 0, 60);
@@ -84,8 +85,9 @@ const BSIM = (() => {
       const rl = 15 * dt;
       S.pitch += clamp(pDes - S.pitch, -rl, rl); S.side += clamp(sDes - S.side, -rl * DEG, rl * DEG);
       const Treq = M * Math.hypot(dX, dY, dZ);
-      if (S.phase === 1 && S.vy > vprof3(hh) - 3) { S.phase = 2; S.nEng = 3; S.events.push(['eng3', S.t]); }
-      const tmin = S.nEng === 13 ? 0.4 : 0.3;
+      if (S.phase === 1 && S.nEng === 13 && S.vy > vprof5(hh) - 3) { S.nEng = 5; S.events.push(['eng5', S.t]); }
+      if (S.phase === 1 && S.nEng === 5 && S.vy > vprof3(hh) - 3) { S.phase = 2; S.nEng = 3; S.events.push(['eng3', S.t]); }
+      const tmin = S.nEng === 3 ? 0.3 : 0.4;
       S.thr = clamp(Treq / (S.nEng * TMAX), tmin, 1);
       T = S.nEng * S.thr * TMAX;
       // captura: llega al punto con poca velocidad

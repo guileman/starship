@@ -61,7 +61,7 @@
   <p>En PC: arrastrá con el mouse para mirar, WASD para caminar, 1–9/0 para cambiar de vista, <b>M</b> para el menú. En Quest: botón <b>ENTRAR A VR</b> abajo; el botón <b>X</b> abre el menú y se apunta con el control.</p>
   <div class="modes">
     <button data-m="ship">Nave<small>Caída panza abajo desde 6 km, giro y aterrizaje en el pad.</small></button>
-    <button data-m="booster">Booster<small>Regreso del Super Heavy, quemado 13→3 y captura con los chopsticks.</small></button>
+    <button data-m="booster">Booster<small>Regreso del Super Heavy, quemado 13→5→3 motores y captura con los chopsticks.</small></button>
     <button data-m="both">Ambos<small>Primero llega el booster y después aterriza la nave.</small></button>
   </div>
   <div class="load" id="loadmsg">Cargando modelos…</div>
@@ -88,7 +88,7 @@
   </details>
   <details><summary>Condiciones iniciales</summary>
     <label class="sl">Altura inicial de la nave <b id="hShipV">6,0 km</b></label><input type="range" id="hShip" min="3" max="9" step="0.5" value="6">
-    <label class="sl">Altura inicial del booster <b id="hBoosterV">7,0 km</b></label><input type="range" id="hBooster" min="4" max="10" step="0.5" value="7">
+    <label class="sl">Altura inicial del booster <b id="hBoosterV">7,0 km</b></label><input type="range" id="hBooster" min="4.5" max="10" step="0.5" value="7">
     <label class="sl">Modo Ambos: la nave sale a los <b id="delayV">30 s</b></label><input type="range" id="delay" min="0" max="90" step="5" value="30">
     <div class="note">Se aplica al reiniciar.</div>
   </details>
@@ -272,7 +272,7 @@ if (typeof module !== 'undefined') module.exports = { SIM, SIM_AIM };
 
 // ===== BOOSTER-CORE (regreso y captura del Super Heavy) =====
 // Ejes: x = este, y = arriba, z = sur. El objetivo es el punto de captura entre los chopsticks.
-const BSIM_AIM = { x: 350, a13: 28 };
+const BSIM_AIM = { x: 40, a13: 26, a5: 16 };
 const BSIM = (() => {
   const G = 9.81, M = 260000, TMAX = 2.3e6, DEG = Math.PI / 180;
   const D = 9, L = 68, A = Math.PI * 20.25;
@@ -281,7 +281,7 @@ const BSIM = (() => {
   const H1 = 220, AF = 1.6;
   // perfiles de velocidad vertical deseada vs altura sobre el punto de captura
   const prof = (hh, ah) => -(0.4 + Math.sqrt(2 * AF * clamp(hh, 0, H1)) + Math.sqrt(2 * ah * Math.max(hh - H1, 0)));
-  const vprof13 = hh => prof(hh, BSIM_AIM.a13), vprof3 = hh => prof(hh, 11);
+  const vprof13 = hh => prof(hh, BSIM_AIM.a13), vprof5 = hh => prof(hh, BSIM_AIM.a5), vprof3 = hh => prof(hh, 11);
   // tiempo restante siguiendo el perfil final (tabla precalculada)
   const TG = []; { let t = 0; for (let h = 0; h <= 4000; h += 5) { TG.push(t); t += 5 / Math.max(-prof(h + 2.5, 11), 0.4); } }
   const tgoProf = hh => { const i = clamp(hh / 5, 0, TG.length - 1.001), k = Math.floor(i); return TG[k] + (TG[k + 1] - TG[k]) * (i - k); };
@@ -334,7 +334,8 @@ const BSIM = (() => {
       if (S.vy < vprof13(hh) && hh < 3500) { S.phase = 1; S.ignited = true; S.events.push(['ign13', S.t]); S.nEng = 13; }
     } else {
       // quemado de aterrizaje: perfil + feed-forward + guiado horizontal hacia la torre
-      const vp = S.phase === 1 ? vprof13 : vprof3;
+      // perfil según la cantidad de motores: 13 (frenado fuerte) → 5 (intermedio) → 3 (control fino y captura)
+      const vp = S.phase === 2 ? vprof3 : S.nEng === 13 ? vprof13 : vprof5;
       const vd = vp(hh);
       const dvdh = (vp(hh + 0.5) - vp(hh - 0.5));
       const ff = clamp(dvdh * S.vy, 0, 60);
@@ -356,8 +357,9 @@ const BSIM = (() => {
       const rl = 15 * dt;
       S.pitch += clamp(pDes - S.pitch, -rl, rl); S.side += clamp(sDes - S.side, -rl * DEG, rl * DEG);
       const Treq = M * Math.hypot(dX, dY, dZ);
-      if (S.phase === 1 && S.vy > vprof3(hh) - 3) { S.phase = 2; S.nEng = 3; S.events.push(['eng3', S.t]); }
-      const tmin = S.nEng === 13 ? 0.4 : 0.3;
+      if (S.phase === 1 && S.nEng === 13 && S.vy > vprof5(hh) - 3) { S.nEng = 5; S.events.push(['eng5', S.t]); }
+      if (S.phase === 1 && S.nEng === 5 && S.vy > vprof3(hh) - 3) { S.phase = 2; S.nEng = 3; S.events.push(['eng3', S.t]); }
+      const tmin = S.nEng === 3 ? 0.3 : 0.4;
       S.thr = clamp(Treq / (S.nEng * TMAX), tmin, 1);
       T = S.nEng * S.thr * TMAX;
       // captura: llega al punto con poca velocidad
@@ -972,6 +974,7 @@ const shipLight = new THREE.PointLight(0xff9a5a, 0, 400, 2); shipLight.position.
 const B_CENTER = [[-1.02, 0.58], [-0.01, -1.18], [1.00, 0.58]];
 const B_MID = [[-2.76, -0.30], [-2.41, 1.37], [-2.07, -1.86], [-1.14, 2.52], [-0.59, -2.72], [0.57, 2.70], [1.12, -2.54], [2.05, 1.84], [2.39, -1.39], [2.74, 0.28]];
 const boosterPlumes = [...B_CENTER, ...B_MID].map(([x, z]) => makePlume(booster, x, 0.05, z));
+const B_SET5 = new Set([0, 1, 2, 3, 12]), B_SET3 = new Set([0, 1, 2]);
 const boosterLight = new THREE.PointLight(0xffa060, 0, 600, 2); boosterLight.position.set(0, -12, 0); booster.add(boosterLight);
 function makeSplash() {
   const m = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.ShaderMaterial({
@@ -1214,8 +1217,8 @@ let fxDust = true, fxVent = true;
 const eventsLog = [];
 const histS = [], histB = [];
 const CATCH_TARGET = () => ({ x: SITE.x, y: CHOP_Y + RAIL_TOP - PIN_UNDER, z: SITE.z });
-const SHIP_EV = { ign: 'Nave: encendido de 3 Raptor', eng2: 'Nave: quedan 2 motores', eng1: 'Nave: queda 1 motor', flipEnd: 'Nave: fin del giro', touchdown: 'Nave: aterrizaje' };
-const BOOST_EV = { ign13: 'Booster: encendido de 13 motores', eng3: 'Booster: quedan los 3 centrales', catch: 'Booster: ¡capturado!' };
+const SHIP_EV = { ign: 'Nave: enciende los 3 Raptor de nivel del mar', eng2: 'Nave: quedan 2 motores', eng1: 'Nave: queda 1 motor', flipEnd: 'Nave: fin del giro', touchdown: 'Nave: aterrizaje' };
+const BOOST_EV = { ign13: 'Booster: encendido de 13 motores centrales', eng5: 'Booster: apaga 8, quedan 5 motores', eng3: 'Booster: quedan los 3 centrales', catch: 'Booster: ¡capturado!' };
 const hasShip = () => mission !== 'booster';
 const hasBooster = () => mission !== 'ship';
 function restart(near) {
@@ -1238,7 +1241,7 @@ function restart(near) {
   refreshUI();
 }
 const SHIP_PH = ['Caída panza abajo', 'Encendido y giro', 'Quemado de aterrizaje', 'En tierra'];
-const BOOST_PH = ['Regreso (caída)', 'Quemado 13 motores', 'Quemado final 3 motores', 'Capturado', 'Bajando a la mesa', 'Sobre la mesa'];
+const BOOST_PH = ['Regreso (caída)', 'Quemado de aterrizaje', 'Quemado final 3 motores', 'Capturado', 'Bajando a la mesa', 'Sobre la mesa'];
 const boosterPhaseIdx = () => !B ? 5 : B.phase < 3 ? B.phase : 3 + boosterSub;
 const focusVeh = () => {
   if (followMode === 'ship') return 'ship';
@@ -1813,7 +1816,9 @@ function frame() {
     // estampido sónico: se emite en la caída supersónica y llega con el retardo real
     if (!boomDone && B.phase === 0 && B.t > 1.5 && Math.hypot(B.vx, B.vy) > 300) { boomDone = true; playBoom(booster.position.clone(), 'Booster'); }
   }
-  boosterPlumes.forEach((p, i) => thrB += updatePlume(p, B && i < B.nEng ? B.thr : 0, dt, tWall, 1.25));
+  // 13 = centrales + anillo intermedio; 5 = 3 centrales + 2 opuestos del anillo; 3 = centrales
+  const bOn = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
+  boosterPlumes.forEach((p, i) => thrB += updatePlume(p, B && B.nEng && (bOn ? bOn.has(i) : true) ? B.thr : 0, dt, tWall, 1.25));
   boosterLight.intensity = thrB * 11000 * (0.85 + Math.random() * 0.3) + fireLightB;
   {
     const bx = booster.position.x, bz = booster.position.z, nozH = booster.position.y;
@@ -1915,7 +1920,7 @@ function frame() {
       vr.push({ head: 'Nave: ' + waiting, color: '#ff7a2f' }, ...rows.slice(0, 4));
     }
     if (B || mission === 'ship') {
-      const ph = BOOST_PH[boosterPhaseIdx()];
+      const ph = B && B.phase === 1 ? `Quemado de aterrizaje — ${B.nEng} motores` : BOOST_PH[boosterPhaseIdx()];
       const rows = B ? [['Altura (toberas)', fmt(Math.max(booster.position.y, 0)) + ' m'], ['Velocidad', fmt(B.phase < 3 ? Math.hypot(B.vx, B.vy, B.vz) : 0, 1) + ' m/s'],
         ['Raptor', B.nEng ? `${B.nEng} × ${fmt(B.thr * 100)} %` : '—'], ['Distancia · sonido', `${fmt(dBoost)} m · ${fmt(dBoost / 343, 1)} s`]] : [];
       if (B && B.phase >= 3) rows.push(['Captura', `${fmt(B.catchV, 1)} m/s · error ${fmt(B.catchErr * 100)} cm`]);

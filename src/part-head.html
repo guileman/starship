@@ -61,7 +61,7 @@
   <p>En PC: arrastrá con el mouse para mirar, WASD para caminar, 1–9/0 para cambiar de vista, <b>M</b> para el menú. En Quest: botón <b>ENTRAR A VR</b> abajo; el botón <b>X</b> abre el menú y se apunta con el control.</p>
   <div class="modes">
     <button data-m="ship">Nave<small>Caída panza abajo desde 6 km, giro y aterrizaje en el pad.</small></button>
-    <button data-m="booster">Booster<small>Regreso del Super Heavy, quemado 13→3 y captura con los chopsticks.</small></button>
+    <button data-m="booster">Booster<small>Regreso del Super Heavy, quemado 13→5→3 motores y captura con los chopsticks.</small></button>
     <button data-m="both">Ambos<small>Primero llega el booster y después aterriza la nave.</small></button>
   </div>
   <div class="load" id="loadmsg">Cargando modelos…</div>
@@ -88,7 +88,7 @@
   </details>
   <details><summary>Condiciones iniciales</summary>
     <label class="sl">Altura inicial de la nave <b id="hShipV">6,0 km</b></label><input type="range" id="hShip" min="3" max="9" step="0.5" value="6">
-    <label class="sl">Altura inicial del booster <b id="hBoosterV">7,0 km</b></label><input type="range" id="hBooster" min="4" max="10" step="0.5" value="7">
+    <label class="sl">Altura inicial del booster <b id="hBoosterV">7,0 km</b></label><input type="range" id="hBooster" min="4.5" max="10" step="0.5" value="7">
     <label class="sl">Modo Ambos: la nave sale a los <b id="delayV">30 s</b></label><input type="range" id="delay" min="0" max="90" step="5" value="30">
     <div class="note">Se aplica al reiniciar.</div>
   </details>

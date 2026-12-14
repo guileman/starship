@@ -2,7 +2,7 @@
 
 Simulador WebXR (Meta Quest / PC) del aterrizaje de Starship y la captura del Super Heavy en Boca Chica, a escala real.
 
-Misiones: **Nave**, **Booster** (regreso desde 7 km, quemado 13 → 3 motores y captura con los chopsticks, luego el carro lo baja a la mesa) y **Ambos**.
+Misiones: **Nave**, **Booster** (regreso desde 7 km, quemado 13 → 5 → 3 motores y captura con los chopsticks, luego el carro lo baja a la mesa) y **Ambos**.
 
 - La simulación arranca a 6 km, al final de la reentrada: la nave cae panza abajo a velocidad terminal, enciende 3 Raptor a 470 m, gira a vertical y aterriza con guiado (3 → 2 → 1 motor).
 - Vistas: bajo la plataforma, a la altura de una persona junto a la nave, borde del pad, pie de la torre, plataformas a 45 y 90 m, chopstick a 114 m, azotea a 146 m, debajo de la mesa OLM, médanos de la playa y cámara de persecución.

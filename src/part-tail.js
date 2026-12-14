@@ -153,6 +153,7 @@ const shipLight = new THREE.PointLight(0xff9a5a, 0, 400, 2); shipLight.position.
 const B_CENTER = [[-1.02, 0.58], [-0.01, -1.18], [1.00, 0.58]];
 const B_MID = [[-2.76, -0.30], [-2.41, 1.37], [-2.07, -1.86], [-1.14, 2.52], [-0.59, -2.72], [0.57, 2.70], [1.12, -2.54], [2.05, 1.84], [2.39, -1.39], [2.74, 0.28]];
 const boosterPlumes = [...B_CENTER, ...B_MID].map(([x, z]) => makePlume(booster, x, 0.05, z));
+const B_SET5 = new Set([0, 1, 2, 3, 12]), B_SET3 = new Set([0, 1, 2]);
 const boosterLight = new THREE.PointLight(0xffa060, 0, 600, 2); boosterLight.position.set(0, -12, 0); booster.add(boosterLight);
 function makeSplash() {
   const m = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.ShaderMaterial({
@@ -395,8 +396,8 @@ let fxDust = true, fxVent = true;
 const eventsLog = [];
 const histS = [], histB = [];
 const CATCH_TARGET = () => ({ x: SITE.x, y: CHOP_Y + RAIL_TOP - PIN_UNDER, z: SITE.z });
-const SHIP_EV = { ign: 'Nave: encendido de 3 Raptor', eng2: 'Nave: quedan 2 motores', eng1: 'Nave: queda 1 motor', flipEnd: 'Nave: fin del giro', touchdown: 'Nave: aterrizaje' };
-const BOOST_EV = { ign13: 'Booster: encendido de 13 motores', eng3: 'Booster: quedan los 3 centrales', catch: 'Booster: ¡capturado!' };
+const SHIP_EV = { ign: 'Nave: enciende los 3 Raptor de nivel del mar', eng2: 'Nave: quedan 2 motores', eng1: 'Nave: queda 1 motor', flipEnd: 'Nave: fin del giro', touchdown: 'Nave: aterrizaje' };
+const BOOST_EV = { ign13: 'Booster: encendido de 13 motores centrales', eng5: 'Booster: apaga 8, quedan 5 motores', eng3: 'Booster: quedan los 3 centrales', catch: 'Booster: ¡capturado!' };
 const hasShip = () => mission !== 'booster';
 const hasBooster = () => mission !== 'ship';
 function restart(near) {
@@ -419,7 +420,7 @@ function restart(near) {
   refreshUI();
 }
 const SHIP_PH = ['Caída panza abajo', 'Encendido y giro', 'Quemado de aterrizaje', 'En tierra'];
-const BOOST_PH = ['Regreso (caída)', 'Quemado 13 motores', 'Quemado final 3 motores', 'Capturado', 'Bajando a la mesa', 'Sobre la mesa'];
+const BOOST_PH = ['Regreso (caída)', 'Quemado de aterrizaje', 'Quemado final 3 motores', 'Capturado', 'Bajando a la mesa', 'Sobre la mesa'];
 const boosterPhaseIdx = () => !B ? 5 : B.phase < 3 ? B.phase : 3 + boosterSub;
 const focusVeh = () => {
   if (followMode === 'ship') return 'ship';
@@ -994,7 +995,9 @@ function frame() {
     // estampido sónico: se emite en la caída supersónica y llega con el retardo real
     if (!boomDone && B.phase === 0 && B.t > 1.5 && Math.hypot(B.vx, B.vy) > 300) { boomDone = true; playBoom(booster.position.clone(), 'Booster'); }
   }
-  boosterPlumes.forEach((p, i) => thrB += updatePlume(p, B && i < B.nEng ? B.thr : 0, dt, tWall, 1.25));
+  // 13 = centrales + anillo intermedio; 5 = 3 centrales + 2 opuestos del anillo; 3 = centrales
+  const bOn = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
+  boosterPlumes.forEach((p, i) => thrB += updatePlume(p, B && B.nEng && (bOn ? bOn.has(i) : true) ? B.thr : 0, dt, tWall, 1.25));
   boosterLight.intensity = thrB * 11000 * (0.85 + Math.random() * 0.3) + fireLightB;
   {
     const bx = booster.position.x, bz = booster.position.z, nozH = booster.position.y;
@@ -1096,7 +1099,7 @@ function frame() {
       vr.push({ head: 'Nave: ' + waiting, color: '#ff7a2f' }, ...rows.slice(0, 4));
     }
     if (B || mission === 'ship') {
-      const ph = BOOST_PH[boosterPhaseIdx()];
+      const ph = B && B.phase === 1 ? `Quemado de aterrizaje — ${B.nEng} motores` : BOOST_PH[boosterPhaseIdx()];
       const rows = B ? [['Altura (toberas)', fmt(Math.max(booster.position.y, 0)) + ' m'], ['Velocidad', fmt(B.phase < 3 ? Math.hypot(B.vx, B.vy, B.vz) : 0, 1) + ' m/s'],
         ['Raptor', B.nEng ? `${B.nEng} × ${fmt(B.thr * 100)} %` : '—'], ['Distancia · sonido', `${fmt(dBoost)} m · ${fmt(dBoost / 343, 1)} s`]] : [];
       if (B && B.phase >= 3) rows.push(['Captura', `${fmt(B.catchV, 1)} m/s · error ${fmt(B.catchErr * 100)} cm`]);

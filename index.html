@@ -1502,7 +1502,7 @@ function playBoom(src, label) {
   const delay = audio.delayOn ? d / 343 : 0;
   pendingBooms.push({ at: tWall + delay, amp: clamp(5000 / (d + 1500), 0.6, 2.2) });
   eventsLog.push([simT, `${label}: estampido sónico (llega en ${fmt(delay, 1)} s)`]);
-  if (label !== 'Prueba') { const e = EXPLAIN.boom; caption(label + ' · ' + e[0], e[1] + (delay > 0.4 ? ` Llegará a esta cámara en ${fmt(delay, 1)} s.` : ''), label === 'Booster' ? 'b' : 's', simT, `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}.`); }
+  if (label !== 'Prueba') { const e = EXPLAIN.boom; caption(label + ' · ' + e[0], e[1] + (delay > 0.4 ? ` Llegará a esta cámara en ${fmt(delay, 1)} s.` : ''), label === 'Booster' ? 'b' : 's', simT, `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}. ${e[1]}`); }
   soundCaption(label === 'Prueba' ? 'Estampido de prueba' : `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}`, d, delay);
   if (!audio.ctx) return;
   const s = audio.ctx.createBufferSource(); s.buffer = audio.boomBuf;
@@ -1584,11 +1584,12 @@ function speak(phrase) {
   } catch (e) {}
 }
 function setVoice(on) { ttsOn = on; $('tVoice').classList.toggle('on', on); if (!on && TTS) TTS.cancel(); vrMenuDirty = true; }
-function explain(key, kind, t) { const e = EXPLAIN[key]; if (e) caption(e[0], e[1], kind, t, SAY[key]); }
+function explain(key, kind, t) { const e = EXPLAIN[key]; if (e) caption(e[0], e[1], kind, t, e[0] + '. ' + e[1]); }   // la voz lee el mensaje completo (estos textos no llevan datos de la cámara)
 // el sonido llega a la cámara con el retardo de la distancia: aviso cuando efectivamente se escucha
 function soundCaption(what, d, delay) {
   if (!audio.delayOn || delay < 0.4) return;
-  const say = 'Llega el sonido ' + (/estampido/i.test(what) ? 'del estampido' : /booster/.test(what) ? 'del encendido del booster' : /nave/.test(what) ? 'del encendido de la nave' : '') + '.';
+  const say = 'Llega el sonido ' + (/estampido/i.test(what) ? 'del estampido' : /booster/.test(what) ? 'del encendido del booster' : /nave/.test(what) ? 'del encendido de la nave' : '') +
+    '. Viajó por el aire desde el vehículo hasta esta cámara, por eso lo viste antes de oírlo.';
   pendingCaps.push({ at: tWall + delay, title: '🔊 Llega el sonido', kind: 'snd', say,
     text: `${what}: recorrió ${d >= 1000 ? fmt(d / 1000, 1) + ' km' : fmt(d) + ' m'} hasta «${VIEWS[viewIdx].name}» en ${fmt(delay, 1)} s (343 m/s). Lo viste antes de oírlo.` });
 }

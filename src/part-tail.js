@@ -434,6 +434,54 @@ function updateVapor(st, obj, enginesOff, vel, getTips, bodyLen, dt) {
   }
 }
 
+// ---------------------------------------------------------------- nube de condensación al desprenderse la onda de choque (Mach 1)
+// una nube en cada extremo del vehículo, pegada a él, que dura 1–2 s y late de forma aleatoria
+const shockTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  for (let i = 0; i < 26; i++) {
+    const x = 64 + (Math.random() - 0.5) * 50, y = 64 + (Math.random() - 0.5) * 50, r = 16 + Math.random() * 30;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+function makeShockCloud(obj, ends, R) {
+  const sc = { active: false, t: 0, dur: 1.5, ends: [] };
+  for (const y of ends) {
+    const grp = new THREE.Group(); grp.position.y = y; grp.visible = false; obj.add(grp);
+    const sp = [];
+    for (let i = 0; i < 17; i++) {
+      const m = new THREE.SpriteMaterial({ map: shockTex, transparent: true, depthWrite: false, opacity: 0, fog: true });
+      const s = new THREE.Sprite(m); const a = i / 12 * Math.PI * 2, ring = i < 12;
+      s.userData = { a, ring, base: ring ? 17 + Math.random() * 9 : 22 + Math.random() * 8, f: 14 + Math.random() * 26, ph: Math.random() * 6.28, f2: 3 + Math.random() * 5 };
+      s.position.set(ring ? Math.cos(a) * R : (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 7, ring ? Math.sin(a) * R : (Math.random() - 0.5) * 3);
+      grp.add(s); sp.push(s);
+    }
+    sc.ends.push({ grp, sp, gain: 1 });
+  }
+  return sc;
+}
+const shockS = makeShockCloud(ship, [SHIP_Y_OFF + 4, SHIP_Y_OFF + 44], 8.5), shockB = makeShockCloud(booster, [4, 64], 8.5);
+function triggerShock(sc) { sc.active = true; sc.t = 0; sc.dur = 1 + Math.random(); for (const e of sc.ends) { e.gain = 0.75 + Math.random() * 0.5; e.grp.visible = true; } }
+function stopShock(sc) { sc.active = false; for (const e of sc.ends) e.grp.visible = false; }
+function updateShock(sc, dt) {
+  if (!sc.active) return;
+  sc.t += dt; const t = sc.t, d = sc.dur;
+  if (t >= d) { stopShock(sc); return; }
+  const env = t < 0.07 ? t / 0.07 : Math.pow(1 - (t - 0.07) / (d - 0.07), 0.7);   // aparece de golpe y se apaga
+  const light = pMat.uniforms.uLight.value;
+  for (const e of sc.ends) for (const s of e.sp) {
+    const u = s.userData;
+    // latido aleatorio: dos frecuencias y parpadeo
+    const pulse = 0.5 + 0.5 * Math.sin(t * u.f + u.ph) * Math.sin(t * u.f2 + u.ph * 1.7);
+    const flick = Math.random() < 0.08 ? 0.3 : 1;
+    s.material.opacity = Math.min(1, env * e.gain * (0.45 + 0.85 * pulse) * flick);
+    s.material.color.setScalar(0.92 * light + 0.08);
+    const k = u.base * (0.8 + 0.35 * pulse) * (0.85 + 0.3 * (t / d));
+    s.scale.set(k, k * (u.ring ? 0.75 : 0.9), 1);
+  }
+}
+
 // ---------------------------------------------------------------- sonido (retardo físico, estampido sónico)
 // Cadena por vehículo: ruido marrón (rugido) + sub-graves + crepitar → saturación → retardo (d/343) → aire → distancia → paneo → master
 const audio = { ctx: null, on: true, vol: 0.8, delayOn: true, shake: 0 };
@@ -738,7 +786,7 @@ const hasShip = () => mission !== 'booster';
 const hasBooster = () => mission !== 'ship';
 function restart(near) {
   ensureTune(); prevMachS = prevMachB = 0; prevEngS = prevEngB = 0;
-  simT = 0; shipStarted = false; boomDone = false; shipBoomDone = !!near; pendingBooms.length = 0; eventsLog.length = 0; histS.length = histB.length = 0;
+  stopShock(shockS); stopShock(shockB); simT = 0; shipStarted = false; boomDone = false; shipBoomDone = !!near; pendingBooms.length = 0; eventsLog.length = 0; histS.length = histB.length = 0;
   evS.n = 0; evB.n = 0; pendingCaps.length = 0; capList.forEach(c => c.el.remove()); capList.length = 0; vrCapsDirty = true; chkS = chkB = false; stopVoice();
   S = SIM.create(hShip0);
   if (near && mission === 'ship') S = SIM.nearFlip({}, 2400, hShip0);
@@ -1007,7 +1055,7 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 document.querySelectorAll('#start .modes button').forEach(b => b.onclick = () => {
   initAudio(); $('start').style.display = 'none'; mission = b.dataset.m; restart(false);
   if (!SAT.ok && !SAT.loading) setSatellite(true);
-  setView(mission === 'booster' ? 2 : 0);
+  setView(8);   // por defecto: Prensa — Highway 4
 });
 
 // ================================================================ TERRENO SATELITAL (Esri World Imagery)
@@ -1662,7 +1710,7 @@ function frame() {
     }
     // estampido sónico: se emite en la caída supersónica y llega con el retardo real
     // estampido sónico: se produce cuando el vehículo pasa de supersónico a subsónico, y llega con el retardo real
-    if (B.phase < 3) { const m = machOf(Math.hypot(B.vx, B.vy, B.vz), B.y); if (!boomDone && prevMachB >= 1 && m < 1) { boomDone = true; playBoom(booster.position.clone(), 'Booster'); } prevMachB = m; }
+    if (B.phase < 3) { const m = machOf(Math.hypot(B.vx, B.vy, B.vz), B.y); if (!boomDone && prevMachB >= 1 && m < 1) { boomDone = true; playBoom(booster.position.clone(), 'Booster'); triggerShock(shockB); } prevMachB = m; }
   }
   // 13 = centrales + anillo intermedio; 5 = 3 centrales + 2 opuestos del anillo; 3 = centrales
   const bOn = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
@@ -1702,6 +1750,7 @@ function frame() {
     updateVapor(vapS, ship, S.nEng === 0 && S.phase < 3 && shipStarted, [S.vx, S.vy, S.vz], tipPointsShip, 52, dt);
     if (B && B.phase < 3) updateVapor(vapB, booster, B.nEng === 0, [B.vx, B.vy, B.vz], tipPointsBooster, 68, dt);
   }
+  updateShock(shockS, dt); updateShock(shockB, dt);
   if (dt > 0) updateParticles(dt);
 
   // ---------------- cámara
@@ -1747,7 +1796,7 @@ function frame() {
   updateVoice(audio.ship, thrS, dShip, shipSrc, 1.5);
   updateVoice(audio.booster, thrB, dBoost, booster.position, 2.3);
   // estampido de la reentrada de la nave (se genera arriba y llega con retardo)
-  if (shipStarted && hasShip() && S.phase < 3) { const m = machOf(Math.hypot(S.vx, S.vy, S.vz), S.y); if (!shipBoomDone && prevMachS >= 1 && m < 1) { shipBoomDone = true; playBoom(shipSrc, 'Nave'); } prevMachS = m; }
+  if (shipStarted && hasShip() && S.phase < 3) { const m = machOf(Math.hypot(S.vx, S.vy, S.vz), S.y); if (!shipBoomDone && prevMachS >= 1 && m < 1) { shipBoomDone = true; playBoom(shipSrc, 'Nave'); triggerShock(shockS); } prevMachS = m; }
   // sacudón de cámara y vibración de los controles
   let shake = Math.max(0, (audio.ship?.level ?? 0) + (audio.booster?.level ?? 0) - 0.6) * 0.5;
   for (let i = pendingBooms.length - 1; i >= 0; i--) {
@@ -1934,10 +1983,10 @@ mkBtns('cloudsSel', [['0', 'Ninguna'], ['1', 'Pocas'], ['2', 'Muchas']], k => { 
 buildClouds(1);
 setTOD('tarde');
 restart(false);
-setView(0);
+setView(8);
 renderer.setAnimationLoop(frame);
 window.__dbg = {
-  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, caption, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
+  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, caption, shock: () => { triggerShock(shockS); triggerShock(shockB); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
 };

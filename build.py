@@ -5,5 +5,6 @@ b64=lambda p: base64.b64encode(open(os.path.join(root,p),'rb').read()).decode()
 html=rd('src/part-head.html')+rd('src/part-mid.js')+rd('src/part-tail.js')+'\n</script>\n</body>\n</html>\n'
 html=html.replace('// __SIM_CORE__', rd('src/sim-core.js')).replace('// __BOOSTER_CORE__', rd('src/booster-core.js'))
 html=html.replace('__GLB_B64__', b64('assets/starbase_model.glb')).replace('__BOOSTER_B64__', b64('assets/booster_model.glb'))
+html=html.replace('__SHIPENG_B64__', b64('assets/ship_engines.glb')).replace('__BOOSTERENG_B64__', b64('assets/booster_engines.glb'))
 open(os.path.join(root,'index.html'),'w').write(html)
 print('index.html', round(len(html)/1e6,2), 'MB')

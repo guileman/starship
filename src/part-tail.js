@@ -1,7 +1,7 @@
 
 // ================================================================ VEHÍCULOS
 const shipMats = {
-  steel: new THREE.MeshStandardMaterial({ color: 0xe4e6ea, metalness: 0.72, roughness: 0.3, envMapIntensity: 1.25 }),
+  steel: new THREE.MeshStandardMaterial({ color: 0xe4e6ea, metalness: 0.6, roughness: 0.33, envMapIntensity: 1.2 }),
   tile: new THREE.MeshStandardMaterial({ color: 0x2c2c30, metalness: 0.0, roughness: 0.82, map: (() => {
     const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
     g.fillStyle = '#1b1b1d'; g.fillRect(0, 0, 256, 256);
@@ -14,7 +14,7 @@ const shipMats = {
     const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
   })() }),
   engine: new THREE.MeshStandardMaterial({ color: 0x3a3836, metalness: 0.75, roughness: 0.45 }),
-  boosterSteel: new THREE.MeshStandardMaterial({ color: 0xdadde2, metalness: 0.7, roughness: 0.34, envMapIntensity: 1.2 }),
+  boosterSteel: new THREE.MeshStandardMaterial({ color: 0xdadde2, metalness: 0.6, roughness: 0.36, envMapIntensity: 1.15 }),
   soot: new THREE.MeshStandardMaterial({ color: 0x2b2826, metalness: 0.3, roughness: 0.7 }),
 };
 shipMats.tile.onBeforeCompile = (sh) => {
@@ -33,6 +33,7 @@ function setupStarbaseGLTF(root) {
     if (!o.isMesh) return;
     if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
     const n = o.name || o.parent?.name || '';
+    if (n === 'ship_engines') return;                       // reemplazado por motores separados (vectorizables)
     if (/^ship_/.test(n) || /^flap_/.test(n)) {
       const mesh = new THREE.Mesh(o.geometry, n.includes('tile') ? shipMats.tile : n.includes('engine') ? shipMats.engine : shipMats.steel);
       mesh.castShadow = true; mesh.receiveShadow = true;
@@ -96,6 +97,7 @@ function setupBoosterGLTF(root) {
     if (!o.isMesh) return;
     if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
     const n = o.name || o.parent?.name || '';
+    if (n === 'booster_engines') return;
     const mat = n === 'booster_engines' ? shipMats.engine : n === 'booster_grid' ? shipMats.soot : n === 'booster_pins' ? M.darkSteel : shipMats.boosterSteel;
     const mesh = new THREE.Mesh(o.geometry, mat); mesh.castShadow = true; mesh.receiveShadow = true;
     boosterModel.add(mesh);
@@ -676,6 +678,7 @@ function setTOD(k) {
   scene.environmentIntensity = k === 'noche' ? 0.15 : 0.9;
   pMat.uniforms.uLight.value = k === 'noche' ? 0.25 : k === 'amanecer' || k === 'atardecer' ? 0.75 : 1;
   for (const l of siteLights) l.intensity = k === 'noche' ? 9000 : k === 'atardecer' || k === 'amanecer' ? 2500 : 0;
+  envGround.material.color.setHex(k === 'noche' ? 0x07080a : T.el < 10 ? 0x4a3e32 : 0x7a7460);
   rebuildEnv();
   aimShadow(sun.target.position.clone());
   cloudMat.uniforms.uFog.value.setHex(T.fog);
@@ -1153,14 +1156,71 @@ function renderTele() {
   renderer.xr.enabled = xr; pMat.uniforms.uScale.value = sc;
 }
 
+// ================================================================ MOTORES VECTORIZABLES (gimbal)
+// Nave: los 3 Raptor de nivel del mar giran sobre su cardán; los de vacío son fijos. Booster: los 13 centrales giran, los 20 exteriores son fijos.
+const shipGim = [], boosterGim = [];
+function setupEngines(root, kind) {
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+    const n = o.name || o.parent?.name || '';
+    const mesh = new THREE.Mesh(o.geometry, shipMats.engine); mesh.castShadow = true;
+    let m = n.match(/^(ship|booster)_engine_(\d+)$/);
+    if (!m) { (kind === 'ship' ? shipModel : boosterModel).add(mesh); return; }
+    const k = +m[2];
+    const [x, z] = kind === 'ship' ? NOZZLES[k] : (k < 3 ? B_CENTER[k] : B_MID[k - 3]);
+    const pivY = kind === 'ship' ? 3.9 : 2.8, exitY = kind === 'ship' ? 1.07 : 0.05;
+    const piv = new THREE.Group(); piv.position.set(x, pivY, z); piv.rotation.order = 'XZY';
+    mesh.position.set(-x, -pivY, -z); piv.add(mesh);
+    (kind === 'ship' ? shipModel : boosterModel).add(piv);
+    const pl = (kind === 'ship' ? shipPlumes : boosterPlumes)[k];
+    pl.g.parent?.remove(pl.g); pl.g.position.set(0, exitY - pivY, 0); piv.add(pl.g);      // el chorro sigue al motor
+    (kind === 'ship' ? shipGim : boosterGim)[k] = { piv, p: 0, s: 0, seed: k * 1.7 + (kind === 'ship' ? 0 : 9) };
+  });
+}
+const gnoise = (t, sd) => Math.sin(t * 1.9 + sd) * 0.6 + Math.sin(t * 3.7 + sd * 2.3) * 0.3 + Math.sin(t * 7.1 + sd * 0.7) * 0.1;
+function setGimbals(list, tp, ts, dt, t, jitter) {
+  for (const g of list) {
+    if (!g) continue;
+    const wp = tp + jitter * gnoise(t, g.seed), ws = ts + jitter * gnoise(t * 1.13, g.seed + 4);
+    const r = Math.min(1, dt * 7);                                   // actuadores con respuesta rápida pero no instantánea
+    g.p += (clamp(wp, -15, 15) - g.p) * r; g.s += (clamp(ws, -15, 15) - g.s) * r;
+    g.piv.rotation.z = g.p * DEG; g.piv.rotation.x = g.s * DEG;
+  }
+}
+function updateGimbals(dt) {
+  if (dt <= 0) return;
+  const t = simT;
+  // nave
+  let tp = 0, ts = 0, jit = 0;
+  if (S.phase === 0 && shipStarted) {
+    const t2 = (S.y - SIM_CFG.hIgn) / Math.max(-S.vy, 1);
+    if (t2 < 5) { jit = 3.5 * sstep(5, 3.5, t2); tp = 2.5 * Math.sin(t * 2.4) * sstep(5, 2, t2); }   // chequeo de cardanes antes del encendido
+  } else if (S.phase === 1) {
+    const ft = S.flipT;
+    tp = 13 * Math.sin(Math.PI * clamp(ft / 1.5, 0, 1)) - 9 * Math.sin(Math.PI * clamp((ft - 2.3) / 1.6, 0, 1));    // empuja la cola para iniciar el giro y luego lo frena
+    ts = 1.5 * Math.sin(ft * 3.1); jit = 1.2;
+  } else if (S.phase === 2) { tp = clamp((S.pErr || 0) * 1.4, -9, 9); ts = clamp((S.sErr || 0) * 1.4, -9, 9); jit = 1.3; }
+  setGimbals(shipGim, tp, ts, dt, t, jit);
+  // booster
+  tp = 0; ts = 0; jit = 0;
+  if (B && B.phase === 0) {
+    const t2 = (B.y - B.ty - 1900) / Math.max(-B.vy, 1);
+    if (t2 < 5) { jit = 3 * sstep(5, 3, t2); }
+  } else if (B && B.phase < 3) { tp = clamp((B.pErr || 0) * 1.3, -10, 10); ts = clamp((B.sErr || 0) * 1.3, -10, 10); jit = 1.5; }
+  setGimbals(boosterGim, tp, ts, dt, t, jit);
+}
+
 // ================================================================ CARGA DE MODELOS
 const loadMsg = $('loadmsg');
 function b64ToBuf(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
 let loaded = 0;
 const loader = new GLTFLoader();
-const onLoaded = () => { if (++loaded === 2) { loadMsg.textContent = 'Modelos listos. Elegí una misión.'; window.__ready = true; } };
+const onLoaded = () => { if (++loaded === 4) { loadMsg.textContent = 'Modelos listos. Elegí una misión.'; window.__ready = true; } };
 loader.parse(b64ToBuf(window.STARBASE_GLB_B64), '', g => { setupStarbaseGLTF(g.scene); onLoaded(); }, err => loadMsg.textContent = 'Error: ' + err);
 loader.parse(b64ToBuf(window.BOOSTER_GLB_B64), '', g => { setupBoosterGLTF(g.scene); onLoaded(); }, err => loadMsg.textContent = 'Error: ' + err);
+loader.parse(b64ToBuf(window.SHIP_ENG_B64), '', g => { setupEngines(g.scene, 'ship'); onLoaded(); }, err => loadMsg.textContent = 'Error: ' + err);
+loader.parse(b64ToBuf(window.BOOSTER_ENG_B64), '', g => { setupEngines(g.scene, 'booster'); onLoaded(); }, err => loadMsg.textContent = 'Error: ' + err);
 
 // ================================================================ SIMULACIÓN
 function logEvents(st, map, already) {
@@ -1287,6 +1347,7 @@ function frame() {
       if (nearOLM) for (let k = 0; k < 2; k++) { const a = Math.random() * 6.28; spawn(SITE.x + Math.cos(a) * 9, 22, SITE.z + Math.sin(a) * 9, Math.cos(a) * 12, 4 + Math.random() * 4, Math.sin(a) * 12, 4, 4, 18, 0.95, 0.95, 0.97, 1); }
     }
   }
+  updateGimbals(dt);
   // ---------------- explosión de encendido (cuando los motores pasan de apagados a encendidos)
   if (dt > 0) {
     if (ship.visible && S.nEng > 0 && prevEngS === 0) { playIgnition(audio.ship || {}, new THREE.Vector3(S.x, S.y + 2, S.z), 1.2); ignitionFlash(ship, NOZZLE_Y, 2.5, 90); ignFlashS = 1; }

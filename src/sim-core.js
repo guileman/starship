@@ -115,6 +115,7 @@ const SIM = (() => {
         const dX = axN * k, dZ = azN * k, dY = Math.max(ayN, 0.3);
         const pDes = Math.atan2(dX, Math.hypot(dY, dZ)) / DEG;
         const sDes = Math.atan2(dZ, dY);
+      S.pErr = pDes - S.pitch; S.sErr = (sDes - S.side) / DEG;   // para el vectorizado de los motores
         const rl = 20 * dt;
         S.pitch += clamp(pDes - S.pitch, -rl, rl);
         S.side += clamp(sDes - S.side, -rl * DEG, rl * DEG);

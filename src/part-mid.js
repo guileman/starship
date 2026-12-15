@@ -51,6 +51,9 @@ const sunDir = new THREE.Vector3().setFromSphericalCoords(1, (90 - 32) * DEG, 29
 su.sunPosition.value.copy(sunDir);
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envScene = new THREE.Scene();
+// suelo para los reflejos: sin esto el acero refleja el cielo bajo el horizonte (casi negro) y la nave se ve oscura desde abajo
+const envGround = new THREE.Mesh(new THREE.CircleGeometry(40000, 48), new THREE.MeshBasicMaterial({ color: 0x7a7460 }));
+envGround.rotation.x = -Math.PI / 2; envGround.position.y = -60; envScene.add(envGround);
 function rebuildEnv() {
   envScene.add(sky);
   const old = scene.environment;

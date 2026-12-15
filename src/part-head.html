@@ -44,9 +44,11 @@
   #side select { width: 100%; background: #171c24; color: var(--fg); border: 1px solid #2c3340; border-radius: 7px; padding: 5px; }
   #side .note { font-size: 11.5px; color: var(--dim); line-height: 1.45; margin: 4px 2px; }
   #side .note b { color: #c4ccd8; font-weight: 600; }
-  #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(20,24,32,.85), rgba(0,0,0,.95)); z-index: 10; }
-  #start .card { max-width: 620px; padding: 26px 30px; background: #10141b; border: 1px solid #262d39; border-radius: 14px; }
-  #start h1 { margin: 0 0 6px; font-size: 25px; }
+  #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: flex-start; padding-left: max(4vw, 20px); box-sizing: border-box; z-index: 10;
+    background: linear-gradient(90deg, rgba(0,0,0,.88) 0%, rgba(0,0,0,.62) 34%, rgba(0,0,0,.08) 62%, rgba(0,0,0,0) 100%), url("data:image/jpeg;base64,__COVER_B64__") 0% center / cover no-repeat #000; }
+  #start .card { max-width: 560px; padding: 24px 28px; background: rgba(10,12,16,.72); border: 1px solid rgba(255,255,255,.14); border-radius: 6px; backdrop-filter: blur(6px); }
+  @media (max-width: 760px), (max-height: 520px) { #start { justify-content: center; padding: 10px; overflow-y: auto; align-items: flex-start; } #start .card { max-width: 100%; padding: 14px 16px; } #start p { font-size: 12.5px; } #start p.ctl { display: none; } #start .modes button { padding: 9px 8px; } }
+  #start h1 { margin: 0 0 6px; font-size: 22px; font-weight: 300; letter-spacing: .28em; text-transform: uppercase; }
   #start p { color: #aab3c0; line-height: 1.55; margin: 8px 0; font-size: 14px; }
   #start .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
   #start .modes button { padding: 12px 10px; font-size: 14px; font-weight: 600; border-radius: 9px; border: 1px solid #333c4a; background: #1a2029; color: var(--fg); cursor: pointer; text-align: left; }
@@ -131,9 +133,9 @@
 <div id="start"><div class="card">
   <h1>Starship — regreso a Starbase</h1>
   <p>Escala real: nave de 50 m, booster Super Heavy de 68 m, torre de 146 m. El sonido llega con el retardo real según la distancia (343 m/s), incluido el estampido sónico del booster.</p>
-  <p>En PC: arrastrá con el mouse para mirar, WASD para caminar, 1–9/0 para cambiar de vista, <b>M</b> para el menú. En Quest: botón <b>ENTRAR A VR</b> abajo; el menú completo queda siempre a tu alcance (mirá hacia abajo) y se usa apuntando con el control y el gatillo.</p>
+  <p class="ctl">En PC: arrastrá con el mouse para mirar, WASD para caminar, 1–9/0 para cambiar de vista, <b>M</b> para el menú. En Quest: botón <b>ENTRAR A VR</b> abajo; el menú completo queda siempre a tu alcance (mirá hacia abajo) y se usa apuntando con el control y el gatillo.</p>
   <div class="modes">
-    <button data-m="ship">Nave<small>Caída panza abajo desde 6 km, giro y aterrizaje en el pad.</small></button>
+    <button data-m="ship">Nave<small>Caída panza abajo desde 25 km, giro y aterrizaje en el pad.</small></button>
     <button data-m="booster">Booster<small>Regreso del Super Heavy, quemado 13→5→3 motores y captura con los chopsticks.</small></button>
     <button data-m="both">Ambos<small>Primero llega el booster y después aterriza la nave.</small></button>
   </div>

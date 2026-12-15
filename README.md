@@ -21,6 +21,7 @@ Misiones: **Nave**, **Booster** (regreso desde 7 km, quemado 13 → 5 → 3 moto
 - Estelas de condensación y nubes de choque según la humedad del aire: plenas bajo 2 km, decrecen hasta desaparecer a 8 km.
 - Vista por defecto: Prensa — Highway 4.
 - Portada de inicio con imagen propia (`assets/portada.jpg`).
+- Cámara onboard (O) debajo de la de persecución: montada al costado del vehículo mirando hacia la cola, con vibración según los motores.
 - Ventana de persecución (P): una cámara fija al vehículo en una esquina, también como panel en VR.
 - Terreno: foto satelital real (Esri World Imagery, se descarga al abrir; mar y lagunas se detectan de la foto, con ajuste de alineación en el menú) o procedural parecido a Boca Chica.
 - Sonido fuerte con graves, saturación y paneo; estampido sónico doble del booster y de la nave que llega con el retardo real y sacude la cámara (vibración de los controles en VR).

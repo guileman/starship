@@ -1004,6 +1004,7 @@ toggle('tLegs', v => showLegs = v);
 toggle('tShadows', v => { shadowsOn = v; sun.castShadow = v && TODS[todKey].el > 0; });
 toggle('tPeople', v => people.visible = v);
 $('tPip').onclick = () => setPip(!pipOn);
+$('tObw').onclick = () => setOb(!obOn);
 $('tVoice').onclick = () => setVoice(!ttsOn);
 $('tRadio').onclick = () => setRadio(!radioOn);
 $('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz. Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
@@ -1034,6 +1035,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'r') restart(false); else if (k === 'g') restart(true);
   else if (k === ' ') { setPause(!paused); e.preventDefault(); }
   else if (k === 'p') setPip(!pipOn);
+  else if (k === 'o') setOb(!obOn);
   else if (k === 'v') setVoice(!ttsOn);
   else if (k === 'f') setFollow(followMode === 'off' ? 'auto' : 'off');
   else if (k === 'c') setView(VIEWS.findIndex(v => v.chase === focusVeh()));
@@ -1286,7 +1288,7 @@ function layoutMenu() {
     sec('Seguir con la mirada (PC) / persecución');
     row(FOLLOWS.map(([k, l]) => ({ label: l, on: () => followMode === k, act: () => setFollow(k) })), 4, 50);
     sec('Ventanas');
-    row([{ label: 'Persecución (derecha)', on: () => pipOn, act: () => setPip(!pipOn) }, { label: 'Mensajes de eventos', on: () => capsOn, act: () => $('tCaps').click() }, { label: 'Voz', on: () => ttsOn, act: () => setVoice(!ttsOn) }, { label: 'Radio', on: () => radioOn, act: () => setRadio(!radioOn) }], 4, 50);
+    row([{ label: 'Persecución', on: () => pipOn, act: () => setPip(!pipOn) }, { label: 'Onboard', on: () => obOn, act: () => setOb(!obOn) }, { label: 'Mensajes', on: () => capsOn, act: () => $('tCaps').click() }, { label: 'Voz', on: () => ttsOn, act: () => setVoice(!ttsOn) }, { label: 'Radio', on: () => radioOn, act: () => setRadio(!radioOn) }], 5, 50);
     sec('Teleobjetivo (panel izquierdo)');
     row([0, 5, 10, 25, 50, 80].map(z => ({ label: z ? '×' + z : 'Apagado', on: () => z ? telePanel.visible && Math.abs(teleZoom - z) < 0.5 : !telePanel.visible, act: () => { if (!z) telePanel.visible = false; else { telePanel.visible = true; $('tele').value = sliderOf(z); $('tele').oninput(); } } })), 6, 50);
   });
@@ -1370,6 +1372,7 @@ function placeVrPanels(dt) {
   put(infoPanel, 0, 0.85, -0.02, -0.12);
   put(telePanel, 0.62, 0.8, 0.02, -0.05);
   put(pipPanel, -0.62, 0.8, 0.02, -0.05);
+  put(obPanel, -0.62, 0.8, -0.29, -0.05);
   put(capPanel, 0, 0.85, 0.22, -0.05);
   put(vrMenu, 0, 0.72, -0.5, -0.7);
 }
@@ -1481,45 +1484,89 @@ function placePipCam() {
   return `${k === 'ship' ? 'STARSHIP' : 'SUPER HEAVY'} · ${fmt(v * 3.6)} km/h · ${h >= 1000 ? fmt(h / 1000, 1) + ' km' : fmt(h) + ' m'}`;
 }
 const _pv = new THREE.Vector3(), _skyP = new THREE.Vector3();
-function renderPipTo(w, h) {
-  const sc = pMat.uniforms.uScale.value; pMat.uniforms.uScale.value = h * 0.5 / Math.tan(pipCam.fov * DEG / 2);
-  _skyP.copy(sky.position); sky.position.copy(pipCam.position);
-  renderer.render(scene, pipCam);
+// ---- cámara onboard: montada al costado del vehículo, mirando hacia la cola a lo largo del casco (como en las transmisiones)
+let obOn = true, obLabel = '', obFrame = 0;
+const obCam = new THREE.PerspectiveCamera(72, 16 / 9, 0.3, 420000);
+const obEl = $('obw'), obLab = $('obL');
+const obRT = new THREE.WebGLRenderTarget(640, 360, { samples: 2 }); obRT.texture.colorSpace = THREE.SRGBColorSpace;
+const obPanel = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.27), new THREE.MeshBasicMaterial({ map: obRT.texture, depthTest: false }));
+obPanel.renderOrder = 12; obPanel.visible = false; rig.add(obPanel);
+const obLc = document.createElement('canvas'); obLc.width = 512; obLc.height = 56; const obLt = new THREE.CanvasTexture(obLc);
+{ const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.0525), new THREE.MeshBasicMaterial({ map: obLt, transparent: true, depthTest: false })); lab.renderOrder = 13; lab.position.set(0, -0.162, 0.001); obPanel.add(lab); }
+const OB_C = Math.cos(Math.PI * 0.75), OB_S = Math.sin(Math.PI * 0.75);   // del lado de acero, cerca del borde de las placas y con la punta del flap a la vista
+const OB_MOUNT = { ship: { p: [5 * OB_C, SHIP_Y_OFF + 40, 5 * OB_S], t: [8.6 * OB_C, SHIP_Y_OFF - 6, 8.6 * OB_S], out: [OB_C, 0, OB_S] }, booster: { p: [0, 61, 4.95], t: [0, -8, 8.6], out: [0, 0, 1] } };
+const _ob1 = new THREE.Vector3(), _ob2 = new THREE.Vector3(), _ob3 = new THREE.Vector3();
+function setOb(on) { obOn = on; $('tObw').classList.toggle('on', on); vrMenuDirty = true; }
+obEl.onclick = (e) => { if (e.target.id === 'obX') { setOb(false); return; } pipTarget = pipVeh() === 'ship' ? 'booster' : 'ship'; };
+function placeObCam() {
+  const k = pipVeh(), obj = k === 'ship' ? ship : booster, m = OB_MOUNT[k];
+  obj.updateMatrixWorld();
+  obCam.position.copy(obj.localToWorld(_ob1.set(...m.p)));
+  const tgt = obj.localToWorld(_ob2.set(...m.t));
+  _ob3.set(...m.out).transformDirection(obj.matrixWorld); obCam.up.copy(_ob3);           // el casco queda abajo del cuadro
+  obCam.lookAt(tgt);
+  const st = k === 'ship' ? S : B, eng = st ? (st.nEng || 0) : 0;
+  const vib = (eng > 0 ? 0.004 + eng * 0.0008 : 0.0015) + Math.min(audio.shake || 0, 2) * 0.004;   // vibración: más con motores encendidos
+  obCam.rotation.x += (Math.random() - 0.5) * vib; obCam.rotation.y += (Math.random() - 0.5) * vib; obCam.rotation.z += (Math.random() - 0.5) * vib;
+  return `${k === 'ship' ? 'STARSHIP' : 'SUPER HEAVY'} · T+${fmt(simT, 0)} s`;
+}
+function renderPipTo(w, h, cam = pipCam) {
+  const sc = pMat.uniforms.uScale.value; pMat.uniforms.uScale.value = h * 0.5 / Math.tan(cam.fov * DEG / 2);
+  _skyP.copy(sky.position); sky.position.copy(cam.position);
+  renderer.render(scene, cam);
   sky.position.copy(_skyP); pMat.uniforms.uScale.value = sc;
 }
 function renderPip() {
-  const active = pipOn && $('start').style.display === 'none' && (hasShip() && shipStarted || B);
+  const active0 = $('start').style.display === 'none' && (hasShip() && shipStarted || B), active = active0 && (pipOn || obOn);
   if (renderer.xr.isPresenting) {
-    pipEl.style.display = 'none'; pipPanel.visible = active;
-    if (!active || (pipFrame++ % 3) !== 1) return;          // a un tercio de la frecuencia (Quest)
+    pipEl.style.display = 'none'; obEl.style.display = 'none'; pipPanel.visible = active && pipOn; obPanel.visible = active0 && obOn;
+    const fr = pipFrame++ % 3;
+    if (fr === 2 && obPanel.visible) {                       // onboard en otro cuadro, también a un tercio de la frecuencia
+      const lb = placeObCam(); obCam.aspect = 16 / 9; obCam.updateProjectionMatrix();
+      if (lb !== obLabel) { obLabel = lb; const g = obLc.getContext('2d'); g.clearRect(0, 0, 512, 56); g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, 0, 512, 56); g.fillStyle = '#fff'; g.font = '600 22px system-ui'; g.textAlign = 'center'; g.fillText('ONBOARD · ' + lb, 256, 36); obLt.needsUpdate = true; }
+      const xr2 = renderer.xr.enabled; renderer.xr.enabled = false;
+      const vis2 = [vrMenu.visible, infoPanel.visible, telePanel.visible, pipPanel.visible, capPanel.visible, obPanel.visible];
+      vrMenu.visible = infoPanel.visible = telePanel.visible = pipPanel.visible = capPanel.visible = obPanel.visible = false;
+      renderer.setRenderTarget(obRT); renderPipTo(640, 360, obCam); renderer.setRenderTarget(null);
+      [vrMenu.visible, infoPanel.visible, telePanel.visible, pipPanel.visible, capPanel.visible, obPanel.visible] = vis2;
+      renderer.xr.enabled = xr2; return;
+    }
+    if (!pipPanel.visible || fr !== 1) return;          // a un tercio de la frecuencia (Quest)
     const lbl = placePipCam(); pipCam.aspect = 16 / 9; pipCam.updateProjectionMatrix();
     if (lbl !== pipLabel) { pipLabel = lbl; const g = pipLc.getContext('2d'); g.clearRect(0, 0, 512, 56); g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, 0, 512, 56); g.fillStyle = '#fff'; g.font = '600 22px system-ui'; g.textAlign = 'center'; g.fillText('PERSECUCIÓN · ' + lbl, 256, 36); pipLt.needsUpdate = true; }
     const xr = renderer.xr.enabled; renderer.xr.enabled = false;
-    const vis = [vrMenu.visible, infoPanel.visible, telePanel.visible, pipPanel.visible, capPanel.visible];
-    vrMenu.visible = infoPanel.visible = telePanel.visible = pipPanel.visible = capPanel.visible = false;
+    const vis = [vrMenu.visible, infoPanel.visible, telePanel.visible, pipPanel.visible, capPanel.visible, obPanel.visible];
+    vrMenu.visible = infoPanel.visible = telePanel.visible = pipPanel.visible = capPanel.visible = obPanel.visible = false;
     renderer.setRenderTarget(pipRT); renderPipTo(640, 360); renderer.setRenderTarget(null);
-    [vrMenu.visible, infoPanel.visible, telePanel.visible, pipPanel.visible, capPanel.visible] = vis;
+    [vrMenu.visible, infoPanel.visible, telePanel.visible, pipPanel.visible, capPanel.visible, obPanel.visible] = vis;
     renderer.xr.enabled = xr; return;
   }
-  pipPanel.visible = false;
+  pipPanel.visible = false; obPanel.visible = false;
 }
 function renderPipDesktop() {
-  const active = pipOn && $('start').style.display === 'none' && (hasShip() && shipStarted || B);
-  { const sxH0 = $('sx').style.display === 'none' ? 0 : $('sx').getBoundingClientRect().height;   // la telemetría detallada no tapa la ventana de persecución
-    const floor = active ? sxH0 + 10 + Math.round((innerWidth < 900 ? 220 : 340) * 9 / 16) + 10 : sxH0 + 10;
+  const live = $('start').style.display === 'none' && (hasShip() && shipStarted || B);
+  const showP = live && pipOn, showO = live && obOn, n = (showP ? 1 : 0) + (showO ? 1 : 0);
+  const compact = document.body.classList.contains('compact');
+  const W = compact ? Math.round(clamp(innerWidth * 0.2, 130, 190)) : innerWidth < 900 ? 220 : 340, H = Math.round(W * 9 / 16), GAP = compact ? 6 : 8;
+  { const sxH0 = $('sx').style.display === 'none' ? 0 : $('sx').getBoundingClientRect().height;   // la telemetría detallada no tapa las ventanas
+    const floor = sxH0 + 10 + n * (H + GAP) + 2;
     $('hud').style.maxHeight = Math.max(120, innerHeight - floor - 24) + 'px';
     const mb = $('missionBar'); mb.style.bottom = Math.round(sxH0 + 8) + 'px'; mb.style.display = renderer.xr.isPresenting ? 'none' : ''; }
-  if (!active) { pipEl.style.display = 'none'; return; }
-  const compact = document.body.classList.contains('compact');
-  const W = compact ? Math.round(clamp(innerWidth * 0.2, 130, 190)) : innerWidth < 900 ? 220 : 340, H = Math.round(W * 9 / 16);
-  const sxH = $('sx').getBoundingClientRect().height, bottom = compact ? Math.round(innerHeight - 40 - H) : Math.round(sxH + 10);
-  pipEl.style.display = 'block'; pipEl.style.width = W + 'px'; pipEl.style.height = H + 'px'; pipEl.style.bottom = bottom + 'px';
-  const PX = compact ? 6 : 12;
-  const lbl = placePipCam(); if (lbl !== pipLabel) { pipLabel = lbl; pipLab.textContent = lbl; }
-  pipCam.aspect = W / H; pipCam.updateProjectionMatrix();
-  renderer.setScissorTest(true); renderer.setScissor(PX, bottom, W, H); renderer.setViewport(PX, bottom, W, H);
-  renderPipTo(W, H);
-  renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
+  const sxH = $('sx').getBoundingClientRect().height, PX = compact ? 6 : 12;
+  // persecución arriba y onboard debajo (en celular, desde arriba hacia abajo)
+  let slot = 0;
+  const place = (el, cam, placeFn, labEl, key) => {
+    const bottom = compact ? Math.round(innerHeight - 40 - H - slot * (H + GAP)) : Math.round(sxH + 10 + (n - 1 - slot) * (H + GAP));
+    slot++;
+    el.style.display = 'block'; el.style.width = W + 'px'; el.style.height = H + 'px'; el.style.bottom = bottom + 'px';
+    const lbl = placeFn(); if (labEl.textContent !== lbl) labEl.textContent = lbl;
+    cam.aspect = W / H; cam.updateProjectionMatrix();
+    renderer.setScissorTest(true); renderer.setScissor(PX, bottom, W, H); renderer.setViewport(PX, bottom, W, H);
+    renderPipTo(W, H, cam);
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
+  };
+  if (showP) place(pipEl, pipCam, placePipCam, pipLab); else pipEl.style.display = 'none';
+  if (showO) place(obEl, obCam, placeObCam, obLab); else obEl.style.display = 'none';
 }
 // mensajes de eventos en VR: cartel sobre la telemetría
 const capCv = document.createElement('canvas'); capCv.width = 1600; capCv.height = 520;
@@ -1990,7 +2037,7 @@ restart(false);
 setView(8);
 renderer.setAnimationLoop(frame);
 window.__dbg = {
-  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, caption, shock: () => { triggerShock(shockS); triggerShock(shockB, booster.position.y); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
+  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, setOb, OB_MOUNT, caption, shock: () => { triggerShock(shockS); triggerShock(shockB, booster.position.y); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
 };

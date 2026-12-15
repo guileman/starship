@@ -1377,7 +1377,20 @@ function initAudio() {
   }
   const boomBus = ctx.createGain(); boomBus.gain.value = 1;
   boomBus.connect(master);
-  Object.assign(audio, { ctx, master, ship: voice(560), booster: voice(420), boomBuf: bb, boomBus, wg });
+  // explosión de encendido: golpe grave (barrido 95→28 Hz) + estallido de ruido + crepitar que se apaga
+  const ib = ctx.createBuffer(2, sr * 3, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ib.getChannelData(ch); let ph = 0, lp = 0;
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr, f = 28 + 67 * Math.exp(-t * 5); ph += 2 * Math.PI * f / sr;
+      const thump = Math.sin(ph) * Math.exp(-t * 3.2) * Math.min(1, t * 400);
+      lp += 0.25 * ((Math.random() * 2 - 1) - lp);
+      const blast = lp * 1.8 * Math.exp(-t * 7) * Math.min(1, t * 900);
+      const crack = (Math.random() < 0.012 * Math.exp(-t * 1.3) ? (Math.random() * 2 - 1) * 1.6 : 0) * Math.exp(-t * 1.5);
+      d[i] = thump * 1.25 + blast + crack;
+    }
+  }
+  Object.assign(audio, { ctx, master, ship: voice(560), booster: voice(420), boomBuf: bb, boomBus, wg, ignBuf: ib });
 }
 const camFwd = new THREE.Vector3();
 function updateVoice(v, thrSum, dist, srcPos, k = 1) {
@@ -1400,6 +1413,25 @@ function updateVoice(v, thrSum, dist, srcPos, k = 1) {
   v.level = k * on * near;                                       // para vibración y sacudón
 }
 const pendingBooms = [];
+function playIgnition(v, src, k) {
+  camera.getWorldPosition(camW);
+  const d = camW.distanceTo(src), delay = audio.delayOn ? d / 343 : 0;
+  pendingBooms.push({ at: tWall + delay, amp: clamp(1800 / (d + 300), 0.4, 2.0) * k });
+  if (!audio.ctx || !audio.on) return;
+  const s = audio.ctx.createBufferSource(); s.buffer = audio.ignBuf;
+  const g = audio.ctx.createGain(); g.gain.value = 2.2 * k;
+  s.connect(g).connect(v.delay); s.start();          // pasa por el retardo, el aire, la distancia y el paneo del vehículo
+}
+// bola de fuego en las toberas al encender
+function ignitionFlash(obj, nozY, radius, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.28, r = Math.random() * radius;
+    _o.set(Math.cos(a) * r, nozY - Math.random() * 3, Math.sin(a) * r); obj.localToWorld(_o);
+    _v.set(Math.cos(a), -0.6 - Math.random(), Math.sin(a)).applyQuaternion(obj.quaternion);
+    const sp = 12 + Math.random() * 22;
+    spawnFire(_o.x, _o.y, _o.z, _v.x * sp, _v.y * sp, _v.z * sp, 0.8 + Math.random() * 0.8, 6 + Math.random() * 7);
+  }
+}
 function playBoom(src, label) {
   camera.getWorldPosition(camW);
   const d = camW.distanceTo(src);
@@ -1414,6 +1446,7 @@ function playBoom(src, label) {
 
 // ================================================================ ESTADO
 let mission = 'both', simT = 0, timeScale = 1, paused = false, followMode = 'auto';
+let prevEngS = 0, prevEngB = 0, ignFlashS = 0, ignFlashB = 0;
 let hShip0 = 25000, hBooster0 = 15000, shipDelay = 0, prevMachS = 0, prevMachB = 0, tuneKey = '';
 const machOf = (v, h) => v / Math.sqrt(1.4 * 287 * Math.max(288.15 - 0.0065 * Math.max(h, 0), 216.65));
 function ensureTune() { const k = `${hShip0}|${SIM_CFG.M}|${SIM_CFG.hIgn}|${hBooster0}|${BSIM_CFG.M}`; if (k !== tuneKey) { SIM.autoTune(hShip0); BSIM.autoTune(CATCH_TARGET(), hBooster0); tuneKey = k; } }
@@ -1428,7 +1461,7 @@ const BOOST_EV = { ign13: 'Booster: encendido de 13 motores centrales', eng5: 'B
 const hasShip = () => mission !== 'booster';
 const hasBooster = () => mission !== 'ship';
 function restart(near) {
-  ensureTune(); prevMachS = prevMachB = 0;
+  ensureTune(); prevMachS = prevMachB = 0; prevEngS = prevEngB = 0;
   simT = 0; shipStarted = false; boomDone = false; shipBoomDone = !!near; pendingBooms.length = 0; eventsLog.length = 0; histS.length = histB.length = 0;
   evS.n = 0; evB.n = 0;
   S = SIM.create(hShip0);
@@ -2081,7 +2114,7 @@ function frame() {
   legExt = clamp(legExt + (wantLegs - legExt) * Math.min(1, dt * 1.6), 0, 1); setLegs(legExt);
   let thrS = 0;
   shipPlumes.forEach((p, i) => thrS += updatePlume(p, ship.visible && i < S.nEng ? S.thr : 0, dt, tWall));
-  shipLight.intensity = thrS * 20000 * (0.85 + Math.random() * 0.3) + fireLightS;
+  shipLight.intensity = thrS * 20000 * (0.85 + Math.random() * 0.3) + fireLightS + ignFlashS * 60000;
   {
     const nozH = S.y + NOZZLE_Y * Math.cos(S.pitch * DEG), reach = 18 + 60 * thrS / Math.max(S.nEng, 1);
     const imp = thrS > 0.05 ? clamp(1 - (nozH - 4) / (reach + 25), 0, 1) : 0;
@@ -2127,7 +2160,7 @@ function frame() {
   // 13 = centrales + anillo intermedio; 5 = 3 centrales + 2 opuestos del anillo; 3 = centrales
   const bOn = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
   boosterPlumes.forEach((p, i) => thrB += updatePlume(p, B && B.nEng && (bOn ? bOn.has(i) : true) ? B.thr : 0, dt, tWall, 1.25));
-  boosterLight.intensity = thrB * 11000 * (0.85 + Math.random() * 0.3) + fireLightB;
+  boosterLight.intensity = thrB * 11000 * (0.85 + Math.random() * 0.3) + fireLightB + ignFlashB * 120000;
   {
     const bx = booster.position.x, bz = booster.position.z, nozH = booster.position.y;
     const reach = 120 * Math.min(1, thrB / 3);
@@ -2139,6 +2172,13 @@ function frame() {
       emitGround(bx, bz, gy + 0.8, imp, Math.floor(imp * Math.min(thrB, 6) * 120 * dt * 3 + Math.random()), nearOLM);  // diluvio: vapor blanco
       if (nearOLM) for (let k = 0; k < 2; k++) { const a = Math.random() * 6.28; spawn(SITE.x + Math.cos(a) * 9, 22, SITE.z + Math.sin(a) * 9, Math.cos(a) * 12, 4 + Math.random() * 4, Math.sin(a) * 12, 4, 4, 18, 0.95, 0.95, 0.97, 1); }
     }
+  }
+  // ---------------- explosión de encendido (cuando los motores pasan de apagados a encendidos)
+  if (dt > 0) {
+    if (ship.visible && S.nEng > 0 && prevEngS === 0) { playIgnition(audio.ship || {}, new THREE.Vector3(S.x, S.y + 2, S.z), 1.2); ignitionFlash(ship, NOZZLE_Y, 2.5, 90); ignFlashS = 1; }
+    if (B && B.nEng > 0 && prevEngB === 0) { playIgnition(audio.booster || {}, booster.position.clone(), 1.8); ignitionFlash(booster, 0, 4.2, 180); ignFlashB = 1; }
+    prevEngS = ship.visible ? S.nEng : 0; prevEngB = B ? B.nEng : 0;
+    ignFlashS = Math.max(0, ignFlashS - dt * 2.5); ignFlashB = Math.max(0, ignFlashB - dt * 2.5);
   }
   // ---------------- llamaradas por los costados y humo de los chorros
   if (dt > 0) {

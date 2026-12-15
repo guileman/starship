@@ -93,6 +93,31 @@
   #missionBar button:hover { border-color: rgba(255,255,255,.6); }
   #missionBar button.on { background: #fff; color: #000; }
   #missionBar .sep { width: 1px; height: 20px; background: rgba(255,255,255,.3); margin: 0 4px; }
+  /* ---------- modo celular ---------- */
+  body.compact #caps, body.compact #brand, body.compact #hud, body.compact #VRButton { display: none !important; }
+  body.compact #sx { width: min(96%, 190vh); }
+  body.compact #pip { left: 6px; border-radius: 4px; }
+  body.compact #pip b { font-size: 8.5px; top: 3px; left: 5px; } body.compact #pip span { font-size: 8px; padding: 6px 5px 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; } body.compact #pip em { font-size: 13px; top: 1px; right: 4px; }
+  body.compact #missionBar { top: 6px; bottom: auto !important; padding: 2px; gap: 2px; }
+  body.compact #missionBar #missions { gap: 2px; }
+  body.compact #missionBar button { height: 26px; padding: 0 8px; font-size: 9.5px; letter-spacing: .08em; }
+  body.compact #missionBar .sep { height: 14px; margin: 0 2px; }
+  body.compact #side { top: 6px; right: 6px; max-height: calc(100% - 12px); z-index: 6; width: min(290px, 46vw); background: rgba(10,12,16,.94); }
+  body.compact.menu-open #missionBar { display: none !important; }
+  body.compact #side.closed { min-width: 0; width: auto; padding: 7px 10px; background: var(--bg); }
+  body.compact #side.closed .sh small { display: none; }
+  body.compact #views { top: 40px; right: 6px; grid-template-columns: repeat(2, 30px); gap: 3px; }
+  body.compact #views.shift { display: none; }
+  body.compact #views button { width: 30px; height: 30px; border-radius: 3px; }
+  body.compact #views button svg { width: 17px; height: 17px; }
+  body.compact #views button sup { font-size: 6px; top: 1px; left: 2px; } body.compact #views button sub { font-size: 7px; right: 2px; bottom: 0; }
+  body.compact #views button::after { display: none; }
+  @media (max-width: 600px) {
+    body.compact #missionBar { top: auto; bottom: calc(14.4vw + 10px) !important; flex-wrap: wrap; justify-content: center; width: max-content; max-width: calc(100vw - 12px); }
+    body.compact #missionBar button { padding: 0 7px; font-size: 9px; letter-spacing: .05em; }
+  }
+  body.compact #satCredit { font-size: 8px !important; right: 6px !important; bottom: 2px !important; }
+  body.compact #toast { top: 40px; font-size: 12px; }
   #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: var(--bg); padding: 8px 16px; border-radius: 9px; font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none; }
 </style>
 <script type="importmap">
@@ -1915,8 +1940,11 @@ $('tVoice').onclick = () => setVoice(!ttsOn);
 $('tRadio').onclick = () => setRadio(!radioOn);
 $('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz. Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
 toggle('tCaps', v => { capsOn = v; if (!v) { stopVoice(); if (TTS) TTS.cancel(); capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
+// modo celular: pantallas bajas o angostas
+function applyCompact() { document.body.classList.toggle('compact', innerHeight < 520 || innerWidth < 760); }
+applyCompact(); addEventListener('resize', applyCompact);
 let sideOpen = false;
-function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('views').classList.toggle('shift', on); $('caps').classList.toggle('narrow', on); $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }
+function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('views').classList.toggle('shift', on); document.body.classList.toggle('menu-open', on); $('caps').classList.toggle('narrow', on); $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }
 $('sideHead').onclick = () => setSideOpen(!sideOpen); setSideOpen(false);
 const hudClosed = new Set(['log']); let hudOpen = false;
 function setHudOpen(on) { hudOpen = on; $('hudBody').style.display = on ? '' : 'none'; $('hudHead').innerHTML = (on ? '▾' : '▸') + ' Telemetría detallada <small>(H)</small>'; $('tHud').classList.toggle('on', on); $('tHud').textContent = on ? 'Telemetría detallada (cerrar)' : 'Telemetría detallada (abrir)'; hudT = 1; }
@@ -2413,12 +2441,14 @@ function renderPipDesktop() {
     $('hud').style.maxHeight = Math.max(120, innerHeight - floor - 24) + 'px';
     const mb = $('missionBar'); mb.style.bottom = Math.round(sxH0 + 8) + 'px'; mb.style.display = renderer.xr.isPresenting ? 'none' : ''; }
   if (!active) { pipEl.style.display = 'none'; return; }
-  const W = innerWidth < 900 ? 220 : 340, H = Math.round(W * 9 / 16);
-  const sxH = $('sx').getBoundingClientRect().height, bottom = Math.round(sxH + 10);
+  const compact = document.body.classList.contains('compact');
+  const W = compact ? Math.round(clamp(innerWidth * 0.2, 130, 190)) : innerWidth < 900 ? 220 : 340, H = Math.round(W * 9 / 16);
+  const sxH = $('sx').getBoundingClientRect().height, bottom = compact ? Math.round(innerHeight - 40 - H) : Math.round(sxH + 10);
   pipEl.style.display = 'block'; pipEl.style.width = W + 'px'; pipEl.style.height = H + 'px'; pipEl.style.bottom = bottom + 'px';
+  const PX = compact ? 6 : 12;
   const lbl = placePipCam(); if (lbl !== pipLabel) { pipLabel = lbl; pipLab.textContent = lbl; }
   pipCam.aspect = W / H; pipCam.updateProjectionMatrix();
-  renderer.setScissorTest(true); renderer.setScissor(12, bottom, W, H); renderer.setViewport(12, bottom, W, H);
+  renderer.setScissorTest(true); renderer.setScissor(PX, bottom, W, H); renderer.setViewport(PX, bottom, W, H);
   renderPipTo(W, H);
   renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
 }

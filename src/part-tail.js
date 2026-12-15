@@ -955,8 +955,11 @@ $('tVoice').onclick = () => setVoice(!ttsOn);
 $('tRadio').onclick = () => setRadio(!radioOn);
 $('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz. Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
 toggle('tCaps', v => { capsOn = v; if (!v) { stopVoice(); if (TTS) TTS.cancel(); capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
+// modo celular: pantallas bajas o angostas
+function applyCompact() { document.body.classList.toggle('compact', innerHeight < 520 || innerWidth < 760); }
+applyCompact(); addEventListener('resize', applyCompact);
 let sideOpen = false;
-function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('views').classList.toggle('shift', on); $('caps').classList.toggle('narrow', on); $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }
+function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('views').classList.toggle('shift', on); document.body.classList.toggle('menu-open', on); $('caps').classList.toggle('narrow', on); $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }
 $('sideHead').onclick = () => setSideOpen(!sideOpen); setSideOpen(false);
 const hudClosed = new Set(['log']); let hudOpen = false;
 function setHudOpen(on) { hudOpen = on; $('hudBody').style.display = on ? '' : 'none'; $('hudHead').innerHTML = (on ? '▾' : '▸') + ' Telemetría detallada <small>(H)</small>'; $('tHud').classList.toggle('on', on); $('tHud').textContent = on ? 'Telemetría detallada (cerrar)' : 'Telemetría detallada (abrir)'; hudT = 1; }
@@ -1453,12 +1456,14 @@ function renderPipDesktop() {
     $('hud').style.maxHeight = Math.max(120, innerHeight - floor - 24) + 'px';
     const mb = $('missionBar'); mb.style.bottom = Math.round(sxH0 + 8) + 'px'; mb.style.display = renderer.xr.isPresenting ? 'none' : ''; }
   if (!active) { pipEl.style.display = 'none'; return; }
-  const W = innerWidth < 900 ? 220 : 340, H = Math.round(W * 9 / 16);
-  const sxH = $('sx').getBoundingClientRect().height, bottom = Math.round(sxH + 10);
+  const compact = document.body.classList.contains('compact');
+  const W = compact ? Math.round(clamp(innerWidth * 0.2, 130, 190)) : innerWidth < 900 ? 220 : 340, H = Math.round(W * 9 / 16);
+  const sxH = $('sx').getBoundingClientRect().height, bottom = compact ? Math.round(innerHeight - 40 - H) : Math.round(sxH + 10);
   pipEl.style.display = 'block'; pipEl.style.width = W + 'px'; pipEl.style.height = H + 'px'; pipEl.style.bottom = bottom + 'px';
+  const PX = compact ? 6 : 12;
   const lbl = placePipCam(); if (lbl !== pipLabel) { pipLabel = lbl; pipLab.textContent = lbl; }
   pipCam.aspect = W / H; pipCam.updateProjectionMatrix();
-  renderer.setScissorTest(true); renderer.setScissor(12, bottom, W, H); renderer.setViewport(12, bottom, W, H);
+  renderer.setScissorTest(true); renderer.setScissor(PX, bottom, W, H); renderer.setViewport(PX, bottom, W, H);
   renderPipTo(W, H);
   renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
 }

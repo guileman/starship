@@ -796,8 +796,23 @@ mkBtns('resos', RESOS, k => { renderer.setPixelRatio(Math.min(devicePixelRatio, 
 let resoK = '1';
 // selector de cámaras: íconos flotando a la derecha (nombre al pasar el mouse)
 {
-  const ICON = ['📷', '🧍', '🎥', '🗼', '🗼', '🥢', '🏢', '🏖️', '📰', '👥', '🚀', '🚀'];
-  const TAG = ['', '', '', '45', '90', '', '146', '', '', '', 'NAVE', 'BOOST'];
+  // íconos de línea fina (24×24), dibujados a mano
+  const tw = (y) => `<path d="M9 21V3h6v18M9 7h6M9 11h6M9 15h6"/><circle cx="18.5" cy="${y}" r="1.6" fill="currentColor" stroke="none"/><path d="M15 ${y}h2"/>`;
+  const SVG = [
+    '<rect x="6" y="5" width="12" height="7.5" rx="1"/><circle cx="12" cy="8.75" r="2"/><path d="M12 12.5l-5 8.5M12 12.5l5 8.5M12 12.5V21"/>',
+    '<circle cx="6" cy="9" r="1.6"/><path d="M6 11v6M6 13l-2.5 2M6 13l2.5 2M6 17l-2 4M6 17l2 4M15 21V9c0-3.5 1.4-5.8 2.75-7 1.35 1.2 2.75 3.5 2.75 7v12z"/>',
+    '<rect x="2" y="13" width="9" height="6" rx="1"/><path d="M11 15l4-2v6l-4-2M18 21V3h3v18M18 8h3M18 13h3"/>',
+    tw(15), tw(9),
+    '<path d="M6 21V3h4v18M6 8h4M6 13h4M10 8.5h11M10 11.5h11"/><circle cx="21" cy="10" r="1.3" fill="currentColor" stroke="none"/>',
+    '<path d="M9 21V7h6v14M9 11h6M9 15h6"/><path d="M12 7V4"/><circle cx="12" cy="3" r="1.6" fill="currentColor" stroke="none"/>',
+    '<circle cx="17" cy="6.5" r="2.5"/><path d="M2 15c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0M2 19.5c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/>',
+    '<rect x="9" y="3" width="6" height="10" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6"/>',
+    '<circle cx="8" cy="8" r="2.2"/><path d="M3.5 20c0-3 2-5 4.5-5s4.5 2 4.5 5"/><circle cx="16.5" cy="9" r="2"/><path d="M14 15c.7-.4 1.5-.6 2.5-.6 2.3 0 4 1.8 4 4.6"/>',
+    '<path d="M10 21V9c0-3.5 1-6 2-7 1 1 2 3.5 2 7v12zM10 7l-2 2v2l2-1M14 7l2 2v2l-2-1M10 17l-2 2v2h2M14 17l2 2v2h-2M4 3v5M20 3v5" />',
+    '<rect x="9.5" y="3" width="5" height="17" rx=".5"/><path d="M9.5 5h-2v2h2M14.5 5h2v2h-2M10.5 20l1.5 2.5 1.5-2.5M4 3v5M20 3v5"/>',
+  ];
+  const TAG = ['', '', '', '45 M', '90 M', '', '146 M', '', '', '', '', ''];
+  const ICON = SVG.map(d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`);
   const box = $('views');
   VIEWS.forEach((v, i) => {
     const b = document.createElement('button'); b.dataset.k = i;

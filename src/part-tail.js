@@ -901,7 +901,8 @@ function rebuildTerrainFromSat() {
   }
   for (let k = 0; k < n; k++) {
     const x = o.pos[k * 3], z = o.pos[k * 3 + 2];
-    let h = lerp(0.45 + fbm(x * 0.02, z * 0.02, 2) * 0.15, -2.8, sstep(0.35, 0.75, a[k]));
+    // agua aunque sea parcial (oleaje y espuma en la foto) → bien por debajo del mar, para que nunca quede a la misma altura que el agua
+    let h = lerp(0.45 + fbm(x * 0.02, z * 0.02, 2) * 0.15, -4.5, sstep(0.18, 0.32, a[k]));
     h = lerp(h, 0, siteMask(x, z));
     pos[k * 3 + 1] = h; col[k * 3] = col[k * 3 + 1] = col[k * 3 + 2] = 1;
   }
@@ -911,8 +912,19 @@ function rebuildTerrainFromSat() {
   for (let j = 0; j < W.N; j++) for (let i = 0; i < W.N; i++) {
     const x = W.X0 + (i + 0.5) / W.N * (W.X1 - W.X0), z = W.Z0 + (j + 0.5) / W.N * (W.Z1 - W.Z0);
     const c = sampleBest(x, z);
-    W.data[j * W.N + i] = c ? (isWaterPx(c) ? 0 : 255) : W.orig[j * W.N + i];
+    let wet = 0, cnt = 0;
+    for (const [ox, oz] of [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12], [9, 9], [-9, -9], [9, -9], [-9, 9]]) { const cc = sampleBest(x + ox, z + oz); if (cc) { cnt++; if (isWaterPx(cc)) wet++; } }
+    W.data[j * W.N + i] = cnt ? (wet / cnt > 0.2 ? 0 : 255) : W.orig[j * W.N + i];
     if (siteMask(x, z) > 0.5) W.data[j * W.N + i] = 255;
+  }
+  // limpieza: un píxel de 'tierra' rodeado de agua es espuma u oleaje → agua (dos pasadas)
+  for (let pass = 0; pass < 2; pass++) {
+    const src = W.data.slice();
+    for (let j = 1; j < W.N - 1; j++) for (let i = 1; i < W.N - 1; i++) {
+      if (src[j * W.N + i] === 0) continue;
+      let wn = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if ((di || dj) && src[(j + dj) * W.N + i + di] === 0) wn++;
+      if (wn >= 5) W.data[j * W.N + i] = 0;
+    }
   }
   W.tex.needsUpdate = true;
 }

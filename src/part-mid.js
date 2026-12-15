@@ -209,7 +209,7 @@ function makeWaterNormal(size) {
 }
 // Mar del Golfo y lagunas (un solo plano de agua)
 const water = new THREE.Mesh(new THREE.PlaneGeometry(800000, 800000), new THREE.MeshStandardMaterial({
-  color: 0x316a78, roughness: 0.34, metalness: 0.0, envMapIntensity: 0.8, normalMap: makeWaterNormal(256), normalScale: new THREE.Vector2(0.35, 0.35)
+  color: 0x316a78, roughness: 0.34, metalness: 0.0, envMapIntensity: 0.8, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, normalMap: makeWaterNormal(256), normalScale: new THREE.Vector2(0.35, 0.35)
 }));
 water.material.normalMap.colorSpace = THREE.NoColorSpace;
 water.material.normalMap.repeat.set(6000, 6000); water.material.normalMap.anisotropy = 4;

@@ -1741,7 +1741,8 @@ function drawSpaceX() {
   const W = sx.width, H = sx.height;
   sxg.clearRect(0, 0, W, H);
   const gr = sxg.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.45, 'rgba(0,0,0,.45)'); gr.addColorStop(1, 'rgba(0,0,0,.72)');
-  sxg.fillStyle = gr; sxg.fillRect(0, 0, W, H);
+  if (renderer.xr.isPresenting) { sxg.fillStyle = gr; sxg.fillRect(0, 0, W, H); }   // en PC el degradé va de borde a borde (#sxbg), no solo en el ancho del lienzo
+  { const bg = $('sxbg'), sx = $('sx'); bg.style.height = (sx.style.display === 'none' ? 0 : sx.getBoundingClientRect().height) + 'px'; }
   // booster (izquierda)
   const bOnSet = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
   const bList = [...B_CENTER.map(([x, z]) => [x, z, 4.2]), ...B_MID.map(([x, z]) => [x, z, 4.2]), ...B_OUTER.map(([x, z]) => [x, z, 4.2])];
@@ -1759,7 +1760,7 @@ function drawSpaceX() {
   sxg.font = `500 13px ${SXF}`; sxg.fillStyle = 'rgba(255,255,255,.8)'; sxg.fillText(lastEv, 800, 186);
   sxMinimap(800, 96, 78);
 }
-$('tSx').onclick = () => { const b = $('tSx'); b.classList.toggle('on'); sx.style.display = b.classList.contains('on') ? '' : 'none'; };
+$('tSx').onclick = () => { const b = $('tSx'); b.classList.toggle('on'); sx.style.display = $('sxbg').style.display = b.classList.contains('on') ? '' : 'none'; };
 mkBtns('cloudsSel', [['0', 'Ninguna'], ['1', 'Pocas'], ['2', 'Muchas']], k => { buildClouds(+k); refreshUI(); vrMenuDirty = true; });
 
 // ================================================================ ARRANQUE

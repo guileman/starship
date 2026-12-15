@@ -56,6 +56,7 @@
   #pip b { position: absolute; top: 5px; left: 8px; color: #fff; font: 600 10.5px system-ui; letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 1px 3px #000; }
   #pip b::first-letter { color: #ff4a3a; }
   #pip em { position: absolute; top: 4px; right: 7px; font-style: normal; color: #fff; font-size: 15px; text-shadow: 0 1px 3px #000; }
+  #sxbg { position: fixed; left: 0; right: 0; bottom: 0; height: 0; pointer-events: none; background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.45) 45%, rgba(0,0,0,.72)); }
   #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: var(--bg); padding: 8px 16px; border-radius: 9px; font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none; }
 </style>
 <script type="importmap">
@@ -79,6 +80,7 @@
 </div></div>
 
 <div id="hud" style="display:none"><div id="hudTxt"></div><canvas id="graph" width="600" height="192"></canvas></div>
+<div id="sxbg"></div>
 <canvas id="sx" width="1600" height="240"></canvas>
 <div id="toast"></div>
 <div id="caps"></div>

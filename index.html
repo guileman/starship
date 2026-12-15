@@ -56,6 +56,7 @@
   #pip b { position: absolute; top: 5px; left: 8px; color: #fff; font: 600 10.5px system-ui; letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 1px 3px #000; }
   #pip b::first-letter { color: #ff4a3a; }
   #pip em { position: absolute; top: 4px; right: 7px; font-style: normal; color: #fff; font-size: 15px; text-shadow: 0 1px 3px #000; }
+  #sxbg { position: fixed; left: 0; right: 0; bottom: 0; height: 0; pointer-events: none; background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.45) 45%, rgba(0,0,0,.72)); }
   #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: var(--bg); padding: 8px 16px; border-radius: 9px; font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none; }
 </style>
 <script type="importmap">
@@ -79,6 +80,7 @@
 </div></div>
 
 <div id="hud" style="display:none"><div id="hudTxt"></div><canvas id="graph" width="600" height="192"></canvas></div>
+<div id="sxbg"></div>
 <canvas id="sx" width="1600" height="240"></canvas>
 <div id="toast"></div>
 <div id="caps"></div>
@@ -2661,7 +2663,8 @@ function drawSpaceX() {
   const W = sx.width, H = sx.height;
   sxg.clearRect(0, 0, W, H);
   const gr = sxg.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.45, 'rgba(0,0,0,.45)'); gr.addColorStop(1, 'rgba(0,0,0,.72)');
-  sxg.fillStyle = gr; sxg.fillRect(0, 0, W, H);
+  if (renderer.xr.isPresenting) { sxg.fillStyle = gr; sxg.fillRect(0, 0, W, H); }   // en PC el degradé va de borde a borde (#sxbg), no solo en el ancho del lienzo
+  { const bg = $('sxbg'), sx = $('sx'); bg.style.height = (sx.style.display === 'none' ? 0 : sx.getBoundingClientRect().height) + 'px'; }
   // booster (izquierda)
   const bOnSet = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
   const bList = [...B_CENTER.map(([x, z]) => [x, z, 4.2]), ...B_MID.map(([x, z]) => [x, z, 4.2]), ...B_OUTER.map(([x, z]) => [x, z, 4.2])];
@@ -2679,7 +2682,7 @@ function drawSpaceX() {
   sxg.font = `500 13px ${SXF}`; sxg.fillStyle = 'rgba(255,255,255,.8)'; sxg.fillText(lastEv, 800, 186);
   sxMinimap(800, 96, 78);
 }
-$('tSx').onclick = () => { const b = $('tSx'); b.classList.toggle('on'); sx.style.display = b.classList.contains('on') ? '' : 'none'; };
+$('tSx').onclick = () => { const b = $('tSx'); b.classList.toggle('on'); sx.style.display = $('sxbg').style.display = b.classList.contains('on') ? '' : 'none'; };
 mkBtns('cloudsSel', [['0', 'Ninguna'], ['1', 'Pocas'], ['2', 'Muchas']], k => { buildClouds(+k); refreshUI(); vrMenuDirty = true; });
 
 // ================================================================ ARRANQUE

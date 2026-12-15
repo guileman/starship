@@ -632,11 +632,55 @@ function speak(phrase) {
     if (TTS.pending) TTS.cancel();                    // frases cortas en fila; si se acumulan (tiempo acelerado), se descarta lo viejo
     const u = new SpeechSynthesisUtterance(ttsClean(phrase));
     u.lang = ttsVoice ? ttsVoice.lang : 'es-AR'; if (ttsVoice) u.voice = ttsVoice;
-    u.rate = 1.05; u.volume = clamp(+$('vol').value / 100, 0.2, 1);
+    u.rate = radioOn ? 1.1 : 1.05; u.pitch = radioOn ? 0.9 : 1; u.volume = clamp(+$('vol').value / 100, 0.2, 1);
+    u.onstart = radioStart; u.onend = () => radioStop(false); u.onerror = () => radioStop(true);
     TTS.speak(u);
   } catch (e) {}
 }
-function setVoice(on) { ttsOn = on; $('tVoice').classList.toggle('on', on); if (!on && TTS) TTS.cancel(); vrMenuDirty = true; }
+// ---- estilo radio: squelch, pitidos de transmisión y estática de fondo mientras habla la voz
+// (la voz del sistema no pasa por WebAudio, así que el "efecto radio" se arma alrededor de ella)
+let radioOn = true, radioNoise = null, radioBed = null;
+function radioOut() {
+  const ctx = audio.ctx;
+  if (!radioNoise) {
+    radioNoise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = radioNoise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const g = ctx.createGain(); g.gain.value = clamp(+$('vol').value / 100, 0, 1.5); g.connect(ctx.destination); return g;   // por fuera del compresor de los motores
+}
+function radioBurst(t0, dur, amp, f) {
+  const ctx = audio.ctx, out = radioOut(), n = ctx.createBufferSource(); n.buffer = radioNoise; n.loop = true;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = 0.8;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(amp, t0 + 0.008); g.gain.setValueAtTime(amp, t0 + dur * 0.6); g.gain.linearRampToValueAtTime(0, t0 + dur);
+  n.connect(bp).connect(g).connect(out); n.start(t0, Math.random()); n.stop(t0 + dur + 0.02);
+}
+function radioBeep(t0, f) {
+  const ctx = audio.ctx, out = radioOut(), o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = f; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.09, t0 + 0.01); g.gain.setValueAtTime(0.09, t0 + 0.2); g.gain.linearRampToValueAtTime(0, t0 + 0.23);
+  o.connect(g).connect(out); o.start(t0); o.stop(t0 + 0.25);
+}
+function radioStart() {
+  if (!radioOn || !audio.ctx || !audio.on) return;
+  const ctx = audio.ctx, t = ctx.currentTime;
+  radioBurst(t, 0.09, 0.35, 1600); radioBeep(t + 0.02, 2525);
+  radioStop(true);
+  const out = radioOut(), n = ctx.createBufferSource(); n.buffer = radioNoise; n.loop = true;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 450;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.03, t + 0.15);
+  const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.6 + Math.random() * 0.6; lg.gain.value = 0.012; lfo.connect(lg).connect(g.gain); lfo.start(t);   // la señal "flamea"
+  n.connect(hp).connect(lp).connect(g).connect(out); n.start(t, Math.random());
+  radioBed = { n, g, lfo };
+}
+function radioStop(silent) {
+  if (!radioBed || !audio.ctx) return;
+  const t = audio.ctx.currentTime, b = radioBed; radioBed = null;
+  b.g.gain.cancelScheduledValues(t); b.g.gain.setValueAtTime(b.g.gain.value, t); b.g.gain.linearRampToValueAtTime(0, t + 0.08);
+  b.n.stop(t + 0.1); b.lfo.stop(t + 0.1);
+  if (!silent) { radioBeep(t + 0.05, 2475); radioBurst(t + 0.3, 0.22, 0.3, 1400); }
+}
+function setRadio(on) { radioOn = on; $('tRadio').classList.toggle('on', on); if (!on) radioStop(true); vrMenuDirty = true; }
+function setVoice(on) { ttsOn = on; $('tVoice').classList.toggle('on', on); if (!on && TTS) { TTS.cancel(); radioStop(true); } vrMenuDirty = true; }
 function explain(key, kind, t) { const e = EXPLAIN[key]; if (e) caption(e[0], e[1], kind, t, e[0] + '. ' + e[1]); }   // la voz lee el mensaje completo (estos textos no llevan datos de la cámara)
 // el sonido llega a la cámara con el retardo de la distancia: aviso cuando efectivamente se escucha
 function soundCaption(what, d, delay) {
@@ -871,6 +915,7 @@ toggle('tShadows', v => { shadowsOn = v; sun.castShadow = v && TODS[todKey].el >
 toggle('tPeople', v => people.visible = v);
 $('tPip').onclick = () => setPip(!pipOn);
 $('tVoice').onclick = () => setVoice(!ttsOn);
+$('tRadio').onclick = () => setRadio(!radioOn);
 $('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz. Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
 toggle('tCaps', v => { capsOn = v; if (!v) { if (TTS) TTS.cancel(); capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
 let sideOpen = false;
@@ -1148,7 +1193,7 @@ function layoutMenu() {
     sec('Seguir con la mirada (PC) / persecución');
     row(FOLLOWS.map(([k, l]) => ({ label: l, on: () => followMode === k, act: () => setFollow(k) })), 4, 50);
     sec('Ventanas');
-    row([{ label: 'Persecución (derecha)', on: () => pipOn, act: () => setPip(!pipOn) }, { label: 'Mensajes de eventos', on: () => capsOn, act: () => $('tCaps').click() }, { label: 'Voz', on: () => ttsOn, act: () => setVoice(!ttsOn) }], 3, 50);
+    row([{ label: 'Persecución (derecha)', on: () => pipOn, act: () => setPip(!pipOn) }, { label: 'Mensajes de eventos', on: () => capsOn, act: () => $('tCaps').click() }, { label: 'Voz', on: () => ttsOn, act: () => setVoice(!ttsOn) }, { label: 'Radio', on: () => radioOn, act: () => setRadio(!radioOn) }], 4, 50);
     sec('Teleobjetivo (panel izquierdo)');
     row([0, 5, 10, 25, 50, 80].map(z => ({ label: z ? '×' + z : 'Apagado', on: () => z ? telePanel.visible && Math.abs(teleZoom - z) < 0.5 : !telePanel.visible, act: () => { if (!z) telePanel.visible = false; else { telePanel.visible = true; $('tele').value = sliderOf(z); $('tele').oninput(); } } })), 6, 50);
   });
@@ -1847,7 +1892,7 @@ restart(false);
 setView(0);
 renderer.setAnimationLoop(frame);
 window.__dbg = {
-  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, caption, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
+  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, caption, radioStart, radioStop, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
 };

@@ -11,7 +11,7 @@ Misiones: **Nave**, **Booster** (regreso desde 7 km, quemado 13 → 5 → 3 moto
 - Vistas realistas: cámaras remotas del pad (150 m) y de la torre (200 m), junto a la nave posada (30 m), cámaras en la torre (45 m, 90 m, chopstick, azotea), playa (1,2 km), prensa en Highway 4 (4 km), público en South Padre Island (8 km) y cámaras de persecución.
 - El sonido llega con el retardo real según la distancia (343 m/s).
 - Mensajes explicativos de cada evento (caída, chequeo de cardanes, encendido, giro, cortes de motores, aterrizaje, captura, estampido) y aviso de cuándo llega cada sonido a la cámara elegida.
-- Los mensajes se leen en voz alta (voz del navegador, en español; tecla V o botón en Sonido para desactivarla).
+- Los mensajes se leen en voz alta con estilo de radio (squelch, pitidos de transmisión y estática; voz del navegador en español; tecla V o botones en Sonido para desactivar).
 - Telemetría detallada (izquierda, H) y menú (derecha, M) como paneles colapsables, con secciones que se abren y cierran.
 - Título "Simulador de Starship VR" arriba al centro y selector de cámaras con íconos de línea fina flotando a la derecha (nombre al pasar el mouse, teclas 1–9 y 0).
 - Ventana de persecución (P): una cámara fija al vehículo en una esquina, también como panel en VR.

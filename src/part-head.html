@@ -24,6 +24,10 @@
   #hud .log { color: #b9c2cf; font-size: 11.5px; }
   #hud canvas { margin-top: 6px; width: 340px; height: 96px; border-radius: 6px; background: rgba(0,0,0,.25); }
   #side { position: fixed; top: 12px; right: 12px; width: 290px; background: var(--bg); border-radius: 10px; padding: 6px 10px 10px; max-height: calc(100% - 215px); overflow-y: auto; scrollbar-width: thin; }
+  #side .sh { font: 600 11px system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); cursor: pointer; user-select: none; padding: 4px 2px; }
+  #side .sh small { text-transform: none; letter-spacing: 0; font-weight: 400; color: #5d6674; }
+  #side .sh:hover { color: #fff; }
+  #side.closed { width: auto; min-width: 120px; padding: 8px 14px; } #side.closed .sh { padding: 0; line-height: 1.4; }
   #side details { border-bottom: 1px solid var(--line); padding: 4px 0 6px; }
   #side details:last-child { border-bottom: 0; }
   #side summary { cursor: pointer; list-style: none; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); font-weight: 600; padding: 6px 2px; }
@@ -93,6 +97,8 @@
 <div id="pip" title="Clic: cambiar de vehículo"><b id="pipT">● Persecución</b><span id="pipL"></span><em id="pipX" title="Cerrar (P)">×</em></div>
 <div id="satCredit" style="display:none;position:fixed;right:14px;bottom:6px;font-size:10.5px;color:#cfd6df;text-shadow:0 1px 2px #000">Imágenes © Esri, Maxar, Earthstar Geographics</div>
 <div id="side">
+  <div id="sideHead" class="sh">▸ Menú <small>(M)</small></div>
+  <div id="sideBody" style="display:none">
   <details open><summary>Misión</summary>
     <div class="g3" id="missions"></div>
     <div class="g2"><button id="bRestart">⟲ Reiniciar</button><button id="bNear">⏭ Cerca del encendido</button></div>
@@ -159,9 +165,10 @@
   <details><summary>Modelo y ayuda</summary>
     <button onclick="document.getElementById('fileGlb').click()">📂 Cargar otro modelo de nave (.glb)</button>
     <input type="file" id="fileGlb" accept=".glb,.gltf">
-    <div class="note"><b>PC:</b> arrastrar = mirar · rueda o Z/X = zoom (hasta ×80) · WASD = caminar (Shift rápido) · Q/E = bajar/subir · 1–9, 0 = vistas · R = reiniciar · G = cerca del encendido · Espacio = pausa · F = seguir · +/− = tiempo · M = menú · H = abrir/cerrar telemetría detallada · V = voz de los mensajes · T = telemetría SpaceX · P = ventana de persecución</div>
+    <div class="note"><b>PC:</b> arrastrar = mirar · rueda o Z/X = zoom (hasta ×80) · WASD = caminar (Shift rápido) · Q/E = bajar/subir · 1–9, 0 = vistas · R = reiniciar · G = cerca del encendido · Espacio = pausa · F = seguir · +/− = tiempo · M = abrir/cerrar menú · H = abrir/cerrar telemetría detallada · V = voz de los mensajes · T = telemetría SpaceX · P = ventana de persecución</div>
     <div class="note"><b>Quest:</b> el menú completo queda siempre adelante-abajo y gira con tu cuerpo; se usa apuntando con el control y gatillo (X lo oculta/muestra) · gatillo der./izq. = vista siguiente/anterior · A = reiniciar · B = pausa · Y = cerca del encendido · stick izq. = caminar · stick der. = girar · click stick izq. = telemetría</div>
   </details>
+  </div>
 </div>
 
 <script>

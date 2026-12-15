@@ -840,6 +840,9 @@ $('tPip').onclick = () => setPip(!pipOn);
 $('tVoice').onclick = () => setVoice(!ttsOn);
 $('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz', 'Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
 toggle('tCaps', v => { capsOn = v; if (!v) { if (TTS) TTS.cancel(); capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
+let sideOpen = false;
+function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }
+$('sideHead').onclick = () => setSideOpen(!sideOpen); setSideOpen(false);
 const hudClosed = new Set(['log']); let hudOpen = false;
 function setHudOpen(on) { hudOpen = on; $('hudBody').style.display = on ? '' : 'none'; $('hudHead').innerHTML = (on ? '▾' : '▸') + ' Telemetría detallada <small>(H)</small>'; $('tHud').classList.toggle('on', on); $('tHud').textContent = on ? 'Telemetría detallada (cerrar)' : 'Telemetría detallada (abrir)'; hudT = 1; }
 $('tHud').onclick = () => setHudOpen(!hudOpen);
@@ -863,7 +866,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'v') setVoice(!ttsOn);
   else if (k === 'f') setFollow(followMode === 'off' ? 'auto' : 'off');
   else if (k === 'c') setView(VIEWS.findIndex(v => v.chase === focusVeh()));
-  else if (k === 'm') $('side').style.display = $('side').style.display === 'none' ? '' : 'none';
+  else if (k === 'm') setSideOpen(!sideOpen);
   else if (k === 'h') $('tHud').click();
   else if (k === 't') $('tSx').click();
   else if (k === 'z') setZoom(zoom * 1.5);

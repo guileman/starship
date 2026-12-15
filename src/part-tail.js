@@ -841,12 +841,13 @@ function samplePx(L, e, n) {
   const i = ((Math.floor(v * L.size) * L.size + Math.floor(u * L.size)) * 4);
   return [L.px[i], L.px[i + 1], L.px[i + 2]];
 }
-function isWaterPx(c) { const [r, g, b] = c; return (b - r) > 12 && b > 45 && (g - r) > -4; }
+// agua en la foto: azul/verde azulado, o muy oscura y sin dominante verde (el mar abierto en Esri suele verse casi negro)
+function isWaterPx(c) { const [r, g, b] = c, lum = (r + g + b) / 3; return ((b - r) > 12 && (g - r) > -4) || (lum < 70 && b >= r - 2 && b >= g - 8); }
 function sampleBest(x, z) { const [e, n] = worldToMap(x, z); for (const L of SAT.levels) { const c = samplePx(L, e, n); if (c) return c; } return null; }
 // uniforms compartidos por el terreno y la tierra lejana
 const satU = { uSat: { value: 0 }, uSatOrigin: { value: new THREE.Vector2() }, uSatRot: { value: 0 },
   uL0: { value: null }, uL1: { value: null }, uL2: { value: null }, uB0: { value: new THREE.Vector4() }, uB1: { value: new THREE.Vector4() }, uB2: { value: new THREE.Vector4() } };
-function patchSatMaterial(mat, extra = '') {
+function patchSatMaterial(mat, extra = '', after = '') {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, satU);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSatW;')
@@ -867,12 +868,17 @@ if (uSat > 0.5) {
   col = mix(col, texture2D(uL1, clamp(u1, 0.0, 1.0)).rgb, satW(u1));
   col = mix(col, texture2D(uL0, clamp(u0, 0.0, 1.0)).rgb, satW(u0));
   diffuseColor.rgb = mix(diffuseColor.rgb, col * 1.15, w2);
+  ${after}
 }`);
   };
   mat.needsUpdate = true;
 }
 patchSatMaterial(terrain.material);
-if (farStrips[0]) patchSatMaterial(farStrips[0].material, 'if (abs(vSatW.x - 450.0) < 8900.0 && abs(vSatW.y + 150.0) < 8900.0) discard;');
+if (farStrips[0]) patchSatMaterial(farStrips[0].material, 'if (abs(vSatW.x - 450.0) < 8900.0 && abs(vSatW.y + 150.0) < 8900.0) discard;',
+  // tierra lejana: donde la foto muestra agua, se descarta y se ve el mar de abajo
+  `{ vec3 sc = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2)) * 255.0; float lum = (sc.r + sc.g + sc.b) / 3.0;
+     bool wat = ((sc.b - sc.r) > 12.0 && (sc.g - sc.r) > -4.0) || (lum < 70.0 && sc.b >= sc.r - 2.0 && sc.b >= sc.g - 8.0);
+     if (wat && w2 > 0.5) discard; }`);
 function updateSatUniforms() {
   satU.uSat.value = SAT.on && SAT.ok ? 1 : 0;
   satU.uSatOrigin.value.set(SITE.x + SAT.offE, SITE.z - SAT.offN);
@@ -935,6 +941,7 @@ function applySat() {
   if (active) rebuildTerrainFromSat(); else restoreProceduralTerrain();
   if (scrubMesh) scrubMesh.visible = !active;
   $('satCredit').style.display = active ? '' : 'none';
+  WMASK.uSat.value = active ? 1 : 0; if (WMASK.foam) WMASK.foam.visible = !active;
 }
 let satTimer = 0;
 function satAdjusted() { updateSatUniforms(); clearTimeout(satTimer); satTimer = setTimeout(() => { if (SAT.on && SAT.ok) rebuildTerrainFromSat(); }, 350); }
@@ -1600,5 +1607,5 @@ renderer.setAnimationLoop(frame);
 window.__dbg = {
   get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
-  step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
+  step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
 };

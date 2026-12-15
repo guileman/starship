@@ -160,7 +160,7 @@ function farColor(x, z, out) {
   const wet = sstep(0.32, 0.42, w); r = lerp(r, 0.15, wet); g = lerp(g, 0.3, wet); b = lerp(b, 0.38, wet);
   out[0] = r; out[1] = g; out[2] = b; return out;
 }
-const WMASK = {}, farStrips = [];
+const WMASK = { uSat: { value: 0 } }, farStrips = [];
 {
   const N = 300, R = 9000, a = 0.14;
   const map = (u, c) => c + R * Math.sign(u) * (a * Math.abs(u) + (1 - a) * Math.abs(u) ** 3);
@@ -209,7 +209,7 @@ function makeWaterNormal(size) {
 }
 // Mar del Golfo y lagunas (un solo plano de agua)
 const water = new THREE.Mesh(new THREE.PlaneGeometry(800000, 800000), new THREE.MeshStandardMaterial({
-  color: 0x2a5560, roughness: 0.38, metalness: 0.0, envMapIntensity: 0.7, normalMap: makeWaterNormal(256), normalScale: new THREE.Vector2(0.35, 0.35)
+  color: 0x316a78, roughness: 0.34, metalness: 0.0, envMapIntensity: 0.8, normalMap: makeWaterNormal(256), normalScale: new THREE.Vector2(0.35, 0.35)
 }));
 water.material.normalMap.colorSpace = THREE.NoColorSpace;
 water.material.normalMap.repeat.set(6000, 6000); water.material.normalMap.anisotropy = 4;
@@ -227,15 +227,15 @@ water.rotation.x = -Math.PI / 2; water.position.y = -1.2;
   WMASK.tex = maskTex; WMASK.data = data; WMASK.orig = data.slice(); Object.assign(WMASK, { N, X0, X1, Z0, Z1 });
   maskTex.magFilter = THREE.LinearFilter; maskTex.minFilter = THREE.LinearFilter; maskTex.needsUpdate = true;
   water.material.onBeforeCompile = (sh) => {
-    sh.uniforms.uMask = { value: maskTex };
+    sh.uniforms.uMask = { value: maskTex }; sh.uniforms.uSatOnW = WMASK.uSat;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ; uniform sampler2D uMask;\n' + COAST_GLSL)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ; uniform sampler2D uMask; uniform float uSatOnW;\n' + COAST_GLSL)
       .replace('void main() {', `void main() {
   vec2 muv = vec2((vWXZ.x - (${X0}.0)) / ${X1 - X0}.0, (vWXZ.y - (${Z0}.0)) / ${Z1 - Z0}.0);
   bool inside = muv.x > 0.0 && muv.x < 1.0 && muv.y > 0.0 && muv.y < 1.0;
   if (inside && texture2D(uMask, muv).r > 0.5) discard;
-  if (!inside && vWXZ.x < coastF(vWXZ.y)) discard;`);
+  if (!inside && uSatOnW < 0.5 && vWXZ.x < coastF(vWXZ.y)) discard;   // con foto: el agua sigue debajo de toda la tierra lejana`);
   };
   // tierra lejana fuera de la grilla del terreno (oeste, norte y sur), para que el horizonte sea continuo
   // textura única de 160 × 160 km con el mismo patrón que el borde de la grilla (colores en lineal → se guardan como sRGB)
@@ -279,7 +279,7 @@ scene.add(water);
   }
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(ind);
   const foam = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xe8efee, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
-  scene.add(foam);
+  scene.add(foam); WMASK.foam = foam;
 }
 
 // ---------------------------------------------------------------- matorrales (instanciados)

@@ -1769,13 +1769,15 @@ function ignitionFlash(obj, nozY, radius, n) {
     spawnFire(_o.x, _o.y, _o.z, _v.x * sp, _v.y * sp, _v.z * sp, 0.8 + Math.random() * 0.8, 6 + Math.random() * 7);
   }
 }
-function playBoom(src, label) {
+function playBoom(src, label, hVeh = 0) {
   camera.getWorldPosition(camW);
   const d = camW.distanceTo(src);
   const delay = audio.delayOn ? d / 343 : 0;
   pendingBooms.push({ at: tWall + delay, amp: clamp(5000 / (d + 1500), 0.6, 2.2) });
-  eventsLog.push([simT, `${label}: estampido sónico (llega en ${fmt(delay, 1)} s)`]);
-  if (label !== 'Prueba') { const e = EXPLAIN.boom; caption(label + ' · ' + e[0], e[1] + (delay > 0.4 ? ` Llegará a esta cámara en ${fmt(delay, 1)} s.` : ''), label === 'Booster' ? 'b' : 's', simT, `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}. ${e[1]}`); }
+  eventsLog.push([simT, `${label}: estampido sónico a ${fmt(hVeh / 1000, 1)} km (llega en ${fmt(delay, 1)} s)`]);
+  if (label !== 'Prueba') { const e = EXPLAIN.boom, hum = humidityAt(hVeh);
+    const nube = hum >= 0.05 ? ' Ahora se ve una nube de condensación en cada extremo.' : ` A ${fmt(hVeh / 1000, 1)} km el aire es demasiado seco: no se forma nube de condensación.`;
+    caption(label + ' · ' + e[0], e[1] + nube + (delay > 0.4 ? ` Llegará a esta cámara en ${fmt(delay, 1)} s.` : ''), label === 'Booster' ? 'b' : 's', simT, `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}. ${e[1]}`); }
   soundCaption(label === 'Prueba' ? 'Estampido de prueba' : `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}`, d, delay);
   if (!audio.ctx) return;
   const s = audio.ctx.createBufferSource(); s.buffer = audio.boomBuf;
@@ -2982,7 +2984,7 @@ function frame() {
     }
     // estampido sónico: se emite en la caída supersónica y llega con el retardo real
     // estampido sónico: se produce cuando el vehículo pasa de supersónico a subsónico, y llega con el retardo real
-    if (B.phase < 3) { const m = machOf(Math.hypot(B.vx, B.vy, B.vz), B.y); if (!boomDone && prevMachB >= 1 && m < 1) { boomDone = true; playBoom(booster.position.clone(), 'Booster'); triggerShock(shockB, booster.position.y); } prevMachB = m; }
+    if (B.phase < 3) { const m = machOf(Math.hypot(B.vx, B.vy, B.vz), B.y); if (!boomDone && prevMachB >= 1 && m < 1) { boomDone = true; playBoom(booster.position.clone(), 'Booster', booster.position.y); triggerShock(shockB, booster.position.y); } prevMachB = m; }
   }
   // 13 = centrales + anillo intermedio; 5 = 3 centrales + 2 opuestos del anillo; 3 = centrales
   const bOn = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
@@ -3074,7 +3076,7 @@ function frame() {
   updateVoice(audio.ship, thrS, dShip, shipSrc, 1.5);
   updateVoice(audio.booster, thrB, dBoost, booster.position, 2.3);
   // estampido de la reentrada de la nave (se genera arriba y llega con retardo)
-  if (shipStarted && hasShip() && S.phase < 3) { const m = machOf(Math.hypot(S.vx, S.vy, S.vz), S.y); if (!shipBoomDone && prevMachS >= 1 && m < 1) { shipBoomDone = true; playBoom(shipSrc, 'Nave'); triggerShock(shockS, S.y); } prevMachS = m; }
+  if (shipStarted && hasShip() && S.phase < 3) { const m = machOf(Math.hypot(S.vx, S.vy, S.vz), S.y); if (!shipBoomDone && prevMachS >= 1 && m < 1) { shipBoomDone = true; playBoom(shipSrc, 'Nave', S.y); triggerShock(shockS, S.y); } prevMachS = m; }
   // sacudón de cámara y vibración de los controles
   let shake = Math.max(0, (audio.ship?.level ?? 0) + (audio.booster?.level ?? 0) - 0.6) * 0.5;
   for (let i = pendingBooms.length - 1; i >= 0; i--) {

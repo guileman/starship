@@ -8,7 +8,13 @@
   :root { --bg: rgba(10,12,16,.82); --fg: #e8ecf1; --dim: #8a94a3; --acc: #ff7a2f; --acc2: #4fb3ff; --ok: #6fd08c; --line: #262d39; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); }
   canvas { display: block; }
-  #hud { position: fixed; top: 12px; left: 12px; background: var(--bg); padding: 10px 14px; border-radius: 10px; font: 12px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; width: 340px; pointer-events: none; max-height: calc(100% - 24px); overflow: hidden; }
+  #hud { position: fixed; top: 12px; left: 12px; background: var(--bg); padding: 10px 14px; border-radius: 10px; font: 12px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; width: 340px; max-height: calc(100% - 24px); overflow-y: auto; scrollbar-width: thin; padding: 8px 14px; }
+  #hud .hh { font: 600 11px system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); cursor: pointer; user-select: none; }
+  #hud .hh small { text-transform: none; letter-spacing: 0; font-weight: 400; color: #5d6674; }
+  #hud .hh:hover, #hud .hs:hover { color: #fff; }
+  #hud .hs { font: 600 11px system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); cursor: pointer; user-select: none; margin: 6px 0 3px; }
+  #hud .hs.ship { color: var(--acc); } #hud .hs.booster { color: var(--acc2); }
+  #hud #hudBody { margin-top: 6px; }
   #hud .veh { margin-bottom: 6px; }
   #hud .ph { font: 600 14px system-ui, sans-serif; margin-bottom: 2px; }
   #hud .ph.ship { color: var(--acc); } #hud .ph.booster { color: var(--acc2); }
@@ -46,7 +52,7 @@
   #VRButton { z-index: 5; bottom: auto !important; top: 12px; }
   input[type=file] { display: none; }
   #sx { position: fixed; left: 0; bottom: 0; width: 100%; max-width: 1600px; left: 50%; transform: translateX(-50%); pointer-events: none; }
-  #caps { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); width: min(560px, 46vw); display: flex; flex-direction: column; gap: 6px; pointer-events: none; z-index: 4; }
+  #caps { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); width: min(560px, 40vw); display: flex; flex-direction: column; gap: 6px; pointer-events: none; z-index: 4; }
   #caps .cap { background: rgba(8,10,14,.84); border-left: 4px solid var(--acc); border-radius: 8px; padding: 8px 12px; font-size: 13.5px; line-height: 1.4; color: #dfe5ec; transition: opacity .6s ease, transform .6s ease; }
   #caps .cap.b { border-left-color: var(--acc2); } #caps .cap.snd { border-left-color: #f2d14b; }
   #caps .cap b { display: block; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 2px; color: #fff; }
@@ -79,7 +85,7 @@
   <div class="load" id="loadmsg">Cargando modelos…</div>
 </div></div>
 
-<div id="hud" style="display:none"><div id="hudTxt"></div><canvas id="graph" width="600" height="192"></canvas></div>
+<div id="hud"><div id="hudHead" class="hh">▸ Telemetría detallada <small>(H)</small></div><div id="hudBody" style="display:none"><div id="hudTxt"></div><div class="hs" data-k="graph">▾ Gráfico de altura</div><canvas id="graph" width="600" height="192"></canvas></div></div>
 <div id="sxbg"></div>
 <canvas id="sx" width="1600" height="240"></canvas>
 <div id="toast"></div>
@@ -138,13 +144,14 @@
       <button id="tDust" class="on">Polvo y vapor</button><button id="tVent" class="on">Venteo</button>
       <button id="tLegs" class="on">Patas de la nave</button><button id="tShadows" class="on">Sombras</button>
       <button id="tPeople" class="on">Personas</button><button id="tSx" class="on">Telemetría SpaceX</button>
-      <button id="tHud">Telemetría detallada</button>
+      <button id="tHud">Telemetría detallada (abrir)</button>
     </div>
     <div class="note">Resolución:</div>
     <div class="g3" id="resos"></div>
   </details>
   <details><summary>Sonido</summary>
     <div class="g2"><button id="tSound" class="on">Sonido</button><button id="tDelay" class="on">Retardo físico</button></div>
+    <div class="g2"><button id="tVoice" class="on">Voz de los mensajes</button><button id="bVoiceTest">Probar voz</button></div>
     <label class="sl">Volumen <b id="volV">80 %</b></label><input type="range" id="vol" min="0" max="150" step="10" value="80">
     <button id="bBoom">💥 Estampido sónico de prueba</button>
     <div class="note">El estampido llega con el retardo real (343 m/s) y sacude la cámara. Con auriculares se nota el paneo izquierda/derecha.</div>
@@ -152,7 +159,7 @@
   <details><summary>Modelo y ayuda</summary>
     <button onclick="document.getElementById('fileGlb').click()">📂 Cargar otro modelo de nave (.glb)</button>
     <input type="file" id="fileGlb" accept=".glb,.gltf">
-    <div class="note"><b>PC:</b> arrastrar = mirar · rueda o Z/X = zoom (hasta ×80) · WASD = caminar (Shift rápido) · Q/E = bajar/subir · 1–9, 0 = vistas · R = reiniciar · G = cerca del encendido · Espacio = pausa · F = seguir · +/− = tiempo · M = menú · H = telemetría detallada · T = telemetría SpaceX · P = ventana de persecución</div>
+    <div class="note"><b>PC:</b> arrastrar = mirar · rueda o Z/X = zoom (hasta ×80) · WASD = caminar (Shift rápido) · Q/E = bajar/subir · 1–9, 0 = vistas · R = reiniciar · G = cerca del encendido · Espacio = pausa · F = seguir · +/− = tiempo · M = menú · H = abrir/cerrar telemetría detallada · V = voz de los mensajes · T = telemetría SpaceX · P = ventana de persecución</div>
     <div class="note"><b>Quest:</b> el menú completo queda siempre adelante-abajo y gira con tu cuerpo; se usa apuntando con el control y gatillo (X lo oculta/muestra) · gatillo der./izq. = vista siguiente/anterior · A = reiniciar · B = pausa · Y = cerca del encendido · stick izq. = caminar · stick der. = girar · click stick izq. = telemetría</div>
   </details>
 </div>

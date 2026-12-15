@@ -604,8 +604,35 @@ function caption(title, text, kind = 's', t = simT) {
   capsEl.appendChild(d); requestAnimationFrame(() => requestAnimationFrame(() => { d.style.opacity = 1; d.style.transform = 'none'; }));
   capList.push({ el: d, title, text, kind, t, born: tWall });
   vrCapsDirty = true; vrCapFade = 0;
+  speak(title, text);
 }
 let vrCapFade = 1;
+// ---- voz (texto a voz del navegador)
+let ttsOn = true, ttsVoice = null;
+const TTS = window.speechSynthesis || null;
+function pickVoice() {
+  if (!TTS) return; const vs = TTS.getVoices(); if (!vs.length) return;
+  const pref = ['es-AR', 'es-419', 'es-US', 'es-MX', 'es-ES', 'es'];
+  for (const p of pref) { const v = vs.find(v => v.lang.replace('_', '-').toLowerCase().startsWith(p.toLowerCase())); if (v) { ttsVoice = v; return; } }
+}
+if (TTS) { pickVoice(); TTS.onvoiceschanged = pickVoice; }
+function ttsClean(t) {
+  return t.replace(/🔊\s*/g, '').replace(/\s*·\s*/g, ', ').replace(/[«»]/g, '').replace(/\s*\(343 m\/s\)/g, '')
+    .replace(/km\/h/g, 'kilómetros por hora').replace(/m\/s/g, 'metros por segundo')
+    .replace(/(\d) km\b/g, '$1 kilómetros').replace(/(\d) m\b/g, '$1 metros').replace(/(\d) s\b/g, '$1 segundos')
+    .replace(/\bOLM\b/g, 'o ele eme').replace(/—/g, ',');
+}
+function speak(title, text) {
+  if (!TTS || !ttsOn || !audio.on) return;
+  try {
+    TTS.cancel();                                     // un mensaje a la vez, como en pantalla
+    const u = new SpeechSynthesisUtterance(ttsClean(title + '. ' + text));
+    u.lang = ttsVoice ? ttsVoice.lang : 'es-AR'; if (ttsVoice) u.voice = ttsVoice;
+    u.rate = 1.05; u.volume = clamp(+$('vol').value / 100, 0.2, 1);
+    TTS.speak(u);
+  } catch (e) {}
+}
+function setVoice(on) { ttsOn = on; $('tVoice').classList.toggle('on', on); if (!on && TTS) TTS.cancel(); vrMenuDirty = true; }
 function explain(key, kind, t) { const e = EXPLAIN[key]; if (e) caption(e[0], e[1], kind, t); }
 // el sonido llega a la cámara con el retardo de la distancia: aviso cuando efectivamente se escucha
 function soundCaption(what, d, delay) {
@@ -810,8 +837,15 @@ toggle('tLegs', v => showLegs = v);
 toggle('tShadows', v => { shadowsOn = v; sun.castShadow = v && TODS[todKey].el > 0; });
 toggle('tPeople', v => people.visible = v);
 $('tPip').onclick = () => setPip(!pipOn);
-toggle('tCaps', v => { capsOn = v; if (!v) { capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
-toggle('tHud', v => $('hud').style.display = v ? '' : 'none');
+$('tVoice').onclick = () => setVoice(!ttsOn);
+$('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz', 'Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
+toggle('tCaps', v => { capsOn = v; if (!v) { if (TTS) TTS.cancel(); capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
+const hudClosed = new Set(['log']); let hudOpen = false;
+function setHudOpen(on) { hudOpen = on; $('hudBody').style.display = on ? '' : 'none'; $('hudHead').innerHTML = (on ? '▾' : '▸') + ' Telemetría detallada <small>(H)</small>'; $('tHud').classList.toggle('on', on); $('tHud').textContent = on ? 'Telemetría detallada (cerrar)' : 'Telemetría detallada (abrir)'; hudT = 1; }
+$('tHud').onclick = () => setHudOpen(!hudOpen);
+$('hudHead').onclick = () => setHudOpen(!hudOpen);
+$('hud').addEventListener('click', e => { const h = e.target.closest('.hs'); if (!h) return; const k = h.dataset.k; hudClosed.has(k) ? hudClosed.delete(k) : hudClosed.add(k);
+  if (k === 'graph') { $('graph').style.display = hudClosed.has(k) ? 'none' : ''; h.textContent = (hudClosed.has(k) ? '▸' : '▾') + ' Gráfico de altura'; } hudT = 1; });
 toggle('tSound', v => audio.on = v);
 $('bBoom').onclick = () => { initAudio(); camera.getWorldPosition(camW); playBoom(camW.clone().add(new THREE.Vector3(600, 1500, -400)), 'Prueba'); }; toggle('tDelay', v => audio.delayOn = v);
 $('fileGlb').onchange = (e) => {
@@ -826,6 +860,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'r') restart(false); else if (k === 'g') restart(true);
   else if (k === ' ') { setPause(!paused); e.preventDefault(); }
   else if (k === 'p') setPip(!pipOn);
+  else if (k === 'v') setVoice(!ttsOn);
   else if (k === 'f') setFollow(followMode === 'off' ? 'auto' : 'off');
   else if (k === 'c') setView(VIEWS.findIndex(v => v.chase === focusVeh()));
   else if (k === 'm') $('side').style.display = $('side').style.display === 'none' ? '' : 'none';
@@ -1077,7 +1112,7 @@ function layoutMenu() {
     sec('Seguir con la mirada (PC) / persecución');
     row(FOLLOWS.map(([k, l]) => ({ label: l, on: () => followMode === k, act: () => setFollow(k) })), 4, 50);
     sec('Ventanas');
-    row([{ label: 'Persecución (derecha)', on: () => pipOn, act: () => setPip(!pipOn) }, { label: 'Mensajes de eventos', on: () => capsOn, act: () => $('tCaps').click() }], 2, 50);
+    row([{ label: 'Persecución (derecha)', on: () => pipOn, act: () => setPip(!pipOn) }, { label: 'Mensajes de eventos', on: () => capsOn, act: () => $('tCaps').click() }, { label: 'Voz', on: () => ttsOn, act: () => setVoice(!ttsOn) }], 3, 50);
     sec('Teleobjetivo (panel izquierdo)');
     row([0, 5, 10, 25, 50, 80].map(z => ({ label: z ? '×' + z : 'Apagado', on: () => z ? telePanel.visible && Math.abs(teleZoom - z) < 0.5 : !telePanel.visible, act: () => { if (!z) telePanel.visible = false; else { telePanel.visible = true; $('tele').value = sliderOf(z); $('tele').oninput(); } } })), 6, 50);
   });
@@ -1295,6 +1330,9 @@ function renderPip() {
 }
 function renderPipDesktop() {
   const active = pipOn && $('start').style.display === 'none' && (hasShip() && shipStarted || B);
+  { const sxH0 = $('sx').style.display === 'none' ? 0 : $('sx').getBoundingClientRect().height;   // la telemetría detallada no tapa la ventana de persecución
+    const floor = active ? sxH0 + 10 + Math.round((innerWidth < 900 ? 220 : 340) * 9 / 16) + 10 : sxH0 + 10;
+    $('hud').style.maxHeight = Math.max(120, innerHeight - floor - 24) + 'px'; }
   if (!active) { pipEl.style.display = 'none'; return; }
   const W = innerWidth < 900 ? 220 : 340, H = Math.round(W * 9 / 16);
   const sxH = $('sx').getBoundingClientRect().height, bottom = Math.round(sxH + 10);
@@ -1648,10 +1686,13 @@ function frame() {
       blocks.push({ cls: 'booster', title: 'BOOSTER — ' + ph, rows });
       if (B) vr.push({ head: 'Booster: ' + ph, color: '#4fb3ff' }, ...rows.slice(0, 10));
     }
-    hudEl.innerHTML = `<div class="row"><span>Misión: ${MISSION_NAMES[mission]}${tag}</span><span>T+${fmt(simT, 1)} s</span></div><div class="sep"></div>` +
-      blocks.map(b => `<div class="veh"><div class="ph ${b.cls}">${b.title}</div>` + b.rows.map(([a, c]) => `<div class="row"><span>${a}</span><span>${c}</span></div>`).join('') + '</div>').join('') +
-      (eventsLog.length ? '<div class="sep"></div><div class="log">' + eventsLog.slice(-5).map(([t, e]) => `T+${fmt(t, 1)} ${e}`).join('<br>') + '</div>' : '');
-    if ($('hud').style.display !== 'none') drawGraph();
+    if (hudOpen) {
+      const sec = (k, cls, title) => `<div class="hs ${cls}" data-k="${k}">${hudClosed.has(k) ? '▸' : '▾'} ${title}</div>`;
+      hudEl.innerHTML = `<div class="row"><span>Misión: ${MISSION_NAMES[mission]}${tag}</span><span>T+${fmt(simT, 1)} s</span></div>` +
+        blocks.map(b => `<div class="veh">${sec(b.cls, b.cls, b.title)}` + (hudClosed.has(b.cls) ? '' : b.rows.map(([a, c]) => `<div class="row"><span>${a}</span><span>${c}</span></div>`).join('')) + '</div>').join('') +
+        (eventsLog.length ? sec('log', '', `Eventos (${eventsLog.length})`) + (hudClosed.has('log') ? '' : '<div class="log">' + eventsLog.slice(-8).map(([t, e]) => `T+${fmt(t, 1)} ${e}`).join('<br>') + '</div>') : '');
+      if (!hudClosed.has('graph')) drawGraph();
+    }
     drawSpaceX();
     if (infoPanel.visible) panelTex.needsUpdate = true;
   }

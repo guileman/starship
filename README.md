@@ -13,6 +13,7 @@ Misiones: **Nave**, **Booster** (regreso desde 7 km, quemado 13 → 5 → 3 moto
 - Mensajes explicativos de cada evento (caída, chequeo de cardanes, encendido, giro, cortes de motores, aterrizaje, captura, estampido) y aviso de cuándo llega cada sonido a la cámara elegida.
 - Los mensajes se leen en voz alta (voz del navegador, en español; tecla V o botón en Sonido para desactivarla).
 - Telemetría detallada (izquierda, H) y menú (derecha, M) como paneles colapsables, con secciones que se abren y cierran.
+- Selector de cámaras como íconos flotantes a la derecha (nombre al pasar el mouse, teclas 1–9 y 0).
 - Ventana de persecución (P): una cámara fija al vehículo en una esquina, también como panel en VR.
 - Terreno: foto satelital real (Esri World Imagery, se descarga al abrir; mar y lagunas se detectan de la foto, con ajuste de alineación en el menú) o procedural parecido a Boca Chica.
 - Sonido fuerte con graves, saturación y paneo; estampido sónico doble del booster y de la nave que llega con el retardo real y sacude la cámara (vibración de los controles en VR).

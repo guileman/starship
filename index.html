@@ -68,6 +68,16 @@
   #pip b::first-letter { color: #ff4a3a; }
   #pip em { position: absolute; top: 4px; right: 7px; font-style: normal; color: #fff; font-size: 15px; text-shadow: 0 1px 3px #000; }
   #sxbg { position: fixed; left: 0; right: 0; bottom: 0; height: 0; pointer-events: none; background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.45) 45%, rgba(0,0,0,.72)); }
+  #views { position: fixed; top: 58px; right: 12px; display: grid; grid-template-columns: repeat(2, 42px); gap: 5px; z-index: 4; transition: right .25s ease; }
+  #views.shift { right: 332px; }
+  #views button { position: relative; width: 42px; height: 42px; border-radius: 10px; border: 1px solid #2c3340; background: rgba(10,12,16,.78); color: var(--fg); font-size: 19px; line-height: 1; cursor: pointer; padding: 0; backdrop-filter: blur(4px); }
+  #views button:hover { border-color: #5a6578; background: rgba(30,36,46,.9); }
+  #views button.on { border-color: var(--acc); background: rgba(60,34,18,.9); box-shadow: 0 0 0 1px var(--acc) inset; }
+  #views button sub { position: absolute; right: 3px; bottom: 2px; font: 600 9.5px ui-monospace, monospace; color: #9aa4b2; }
+  #views button sup { position: absolute; left: 3px; top: 3px; font: 700 8.5px system-ui; color: #c9d1db; letter-spacing: .02em; }
+  #views button::after { content: attr(data-name); position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; background: rgba(10,12,16,.92); border: 1px solid #2c3340; color: #e8ecf1; font: 12.5px system-ui; padding: 5px 9px; border-radius: 7px; pointer-events: none; opacity: 0; transition: opacity .15s; }
+  #views button:nth-child(even)::after { right: calc(100% + 55px); }
+  #views button:hover::after { opacity: 1; }
   #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: var(--bg); padding: 8px 16px; border-radius: 9px; font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none; }
 </style>
 <script type="importmap">
@@ -97,6 +107,7 @@
 <div id="caps"></div>
 <div id="pip" title="Clic: cambiar de vehículo"><b id="pipT">● Persecución</b><span id="pipL"></span><em id="pipX" title="Cerrar (P)">×</em></div>
 <div id="satCredit" style="display:none;position:fixed;right:14px;bottom:6px;font-size:10.5px;color:#cfd6df;text-shadow:0 1px 2px #000">Imágenes © Esri, Maxar, Earthstar Geographics</div>
+<div id="views" title=""></div>
 <div id="side">
   <div id="sideHead" class="sh">▸ Menú <small>(M)</small></div>
   <div id="sideBody" style="display:none">
@@ -104,7 +115,6 @@
     <div class="g3" id="missions"></div>
     <div class="g2"><button id="bRestart">⟲ Reiniciar</button><button id="bNear">⏭ Cerca del encendido</button></div>
   </details>
-  <details open><summary>Punto de vista</summary><div id="views"></div></details>
   <details open><summary>Tiempo</summary>
     <div class="g2"><button id="bPause">⏸ Pausa</button><button id="bStep">+1 s</button></div>
     <div class="g6" id="speeds"></div>
@@ -1730,7 +1740,19 @@ mkBtns('follows', FOLLOWS, setFollow);
 mkBtns('tods', Object.entries(TODS).map(([k, t]) => [k, t.name]), setTOD);
 mkBtns('resos', RESOS, k => { renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * +k); if (renderer.xr.setFramebufferScaleFactor && !renderer.xr.isPresenting) renderer.xr.setFramebufferScaleFactor(+k); resoK = k; refreshUI(); });
 let resoK = '1';
-mkBtns('views', VIEWS.map((v, i) => [i, `${i < 9 ? i + 1 : i === 9 ? 0 : '·'}  ${v.name}`]), k => setView(+k));
+// selector de cámaras: íconos flotando a la derecha (nombre al pasar el mouse)
+{
+  const ICON = ['📷', '🧍', '🎥', '🗼', '🗼', '🥢', '🏢', '🏖️', '📰', '👥', '🚀', '🚀'];
+  const TAG = ['', '', '', '45', '90', '', '146', '', '', '', 'NAVE', 'BOOST'];
+  const box = $('views');
+  VIEWS.forEach((v, i) => {
+    const b = document.createElement('button'); b.dataset.k = i;
+    const key = i < 9 ? String(i + 1) : i === 9 ? '0' : '';
+    b.dataset.name = v.name + (key ? `  (${key})` : '');
+    b.innerHTML = `${TAG[i] ? `<sup>${TAG[i]}</sup>` : ''}${ICON[i]}${key ? `<sub>${key}</sub>` : ''}`;
+    b.onclick = () => setView(i); box.appendChild(b);
+  });
+}
 function refreshUI() {
   const on = (cid, pred) => [...$(cid).children].forEach(b => b.classList.toggle('on', pred(b.dataset.k)));
   on('missions', k => k === mission); on('speeds', k => +k === timeScale); on('follows', k => k === followMode);
@@ -1783,7 +1805,7 @@ $('tVoice').onclick = () => setVoice(!ttsOn);
 $('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz. Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
 toggle('tCaps', v => { capsOn = v; if (!v) { if (TTS) TTS.cancel(); capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
 let sideOpen = false;
-function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }
+function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('views').classList.toggle('shift', on); $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }
 $('sideHead').onclick = () => setSideOpen(!sideOpen); setSideOpen(false);
 const hudClosed = new Set(['log']); let hudOpen = false;
 function setHudOpen(on) { hudOpen = on; $('hudBody').style.display = on ? '' : 'none'; $('hudHead').innerHTML = (on ? '▾' : '▸') + ' Telemetría detallada <small>(H)</small>'; $('tHud').classList.toggle('on', on); $('tHud').textContent = on ? 'Telemetría detallada (cerrar)' : 'Telemetría detallada (abrir)'; hudT = 1; }

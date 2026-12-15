@@ -793,7 +793,19 @@ mkBtns('follows', FOLLOWS, setFollow);
 mkBtns('tods', Object.entries(TODS).map(([k, t]) => [k, t.name]), setTOD);
 mkBtns('resos', RESOS, k => { renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * +k); if (renderer.xr.setFramebufferScaleFactor && !renderer.xr.isPresenting) renderer.xr.setFramebufferScaleFactor(+k); resoK = k; refreshUI(); });
 let resoK = '1';
-mkBtns('views', VIEWS.map((v, i) => [i, `${i < 9 ? i + 1 : i === 9 ? 0 : '·'}  ${v.name}`]), k => setView(+k));
+// selector de cámaras: íconos flotando a la derecha (nombre al pasar el mouse)
+{
+  const ICON = ['📷', '🧍', '🎥', '🗼', '🗼', '🥢', '🏢', '🏖️', '📰', '👥', '🚀', '🚀'];
+  const TAG = ['', '', '', '45', '90', '', '146', '', '', '', 'NAVE', 'BOOST'];
+  const box = $('views');
+  VIEWS.forEach((v, i) => {
+    const b = document.createElement('button'); b.dataset.k = i;
+    const key = i < 9 ? String(i + 1) : i === 9 ? '0' : '';
+    b.dataset.name = v.name + (key ? `  (${key})` : '');
+    b.innerHTML = `${TAG[i] ? `<sup>${TAG[i]}</sup>` : ''}${ICON[i]}${key ? `<sub>${key}</sub>` : ''}`;
+    b.onclick = () => setView(i); box.appendChild(b);
+  });
+}
 function refreshUI() {
   const on = (cid, pred) => [...$(cid).children].forEach(b => b.classList.toggle('on', pred(b.dataset.k)));
   on('missions', k => k === mission); on('speeds', k => +k === timeScale); on('follows', k => k === followMode);
@@ -846,7 +858,7 @@ $('tVoice').onclick = () => setVoice(!ttsOn);
 $('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz. Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
 toggle('tCaps', v => { capsOn = v; if (!v) { if (TTS) TTS.cancel(); capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
 let sideOpen = false;
-function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }
+function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('views').classList.toggle('shift', on); $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }
 $('sideHead').onclick = () => setSideOpen(!sideOpen); setSideOpen(false);
 const hudClosed = new Set(['log']); let hudOpen = false;
 function setHudOpen(on) { hudOpen = on; $('hudBody').style.display = on ? '' : 'none'; $('hudHead').innerHTML = (on ? '▾' : '▸') + ' Telemetría detallada <small>(H)</small>'; $('tHud').classList.toggle('on', on); $('tHud').textContent = on ? 'Telemetría detallada (cerrar)' : 'Telemetría detallada (abrir)'; hudT = 1; }

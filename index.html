@@ -1486,19 +1486,23 @@ function tipPointsShip() {
 }
 const B_TIPS = [[4.9, 67, 5.3], [-4.9, 67, 5.3], [4.9, 67, -5.3], [-4.9, 67, -5.3], [0, 68, 0]];
 function tipPointsBooster() { return B_TIPS.map(([x, y, z]) => booster.localToWorld(_p.set(x, y, z)).clone()); }
+// humedad disponible para condensar según la altura: casi toda el agua está en la troposfera baja;
+// arriba de ~8 km el aire es demasiado seco y frío para nubes de condensación aerodinámica
+function humidityAt(h) { return h <= 2000 ? 1 : h >= 8000 ? 0 : Math.pow(1 - (h - 2000) / 6000, 1.5); }
 function updateVapor(st, obj, enginesOff, vel, getTips, bodyLen, dt) {
   const spd = Math.hypot(vel[0], vel[1], vel[2]);
   if (!obj.visible || spd < 60) { st.burst = 0; return; }
   const cd = cloudDensityAt(obj.position.clone().add(_p.set(0, bodyLen * 0.5, 0)));
   st.inCloud = cd;
-  // estelas repentinas y cortas en la caída con motores apagados
+  // estelas repentinas y cortas en la caída con motores apagados: solo donde hay humedad (aire bajo)
+  const hum = humidityAt(obj.position.y);
   if (enginesOff) {
     st.next -= dt;
-    if (st.next <= 0) { st.burst = 0.35 + Math.random() * 0.9; st.next = 2 + Math.random() * 5; }
+    if (st.next <= 0) { if (Math.random() < hum) st.burst = (0.35 + Math.random() * 0.9) * (0.5 + 0.5 * hum); st.next = 2 + Math.random() * 5; }
   }
   st.burst = Math.max(0, st.burst - dt);
   const k = Math.min(1, spd / 250);
-  const rateTip = (st.burst > 0 ? spd * 0.9 : 0) + cd * Math.max(420, spd * 1.4) * k;   // ~1 partícula por metro recorrido
+  const rateTip = (st.burst > 0 ? spd * 0.9 * Math.max(hum, 0.3) : 0) + cd * Math.max(420, spd * 1.4) * k;   // ~1 partícula por metro recorrido
   if (rateTip <= 0) return;
   const tips = getTips();
   for (const t of tips) {
@@ -1548,7 +1552,7 @@ function makeShockCloud(obj, ends, R) {
   return sc;
 }
 const shockS = makeShockCloud(ship, [SHIP_Y_OFF + 4, SHIP_Y_OFF + 44], 8.5), shockB = makeShockCloud(booster, [4, 64], 8.5);
-function triggerShock(sc) { sc.active = true; sc.t = 0; sc.dur = 1 + Math.random(); for (const e of sc.ends) { e.gain = 0.75 + Math.random() * 0.5; e.grp.visible = true; } }
+function triggerShock(sc, h = 0) { const hum = humidityAt(h); if (hum < 0.05) return; sc.active = true; sc.hum = hum; sc.t = 0; sc.dur = 1 + Math.random(); for (const e of sc.ends) { e.gain = (0.75 + Math.random() * 0.5) * (0.35 + 0.65 * hum); e.grp.visible = true; } }
 function stopShock(sc) { sc.active = false; for (const e of sc.ends) e.grp.visible = false; }
 function updateShock(sc, dt) {
   if (!sc.active) return;
@@ -2796,7 +2800,7 @@ function frame() {
     }
     // estampido sónico: se emite en la caída supersónica y llega con el retardo real
     // estampido sónico: se produce cuando el vehículo pasa de supersónico a subsónico, y llega con el retardo real
-    if (B.phase < 3) { const m = machOf(Math.hypot(B.vx, B.vy, B.vz), B.y); if (!boomDone && prevMachB >= 1 && m < 1) { boomDone = true; playBoom(booster.position.clone(), 'Booster'); triggerShock(shockB); } prevMachB = m; }
+    if (B.phase < 3) { const m = machOf(Math.hypot(B.vx, B.vy, B.vz), B.y); if (!boomDone && prevMachB >= 1 && m < 1) { boomDone = true; playBoom(booster.position.clone(), 'Booster'); triggerShock(shockB, booster.position.y); } prevMachB = m; }
   }
   // 13 = centrales + anillo intermedio; 5 = 3 centrales + 2 opuestos del anillo; 3 = centrales
   const bOn = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
@@ -2882,7 +2886,7 @@ function frame() {
   updateVoice(audio.ship, thrS, dShip, shipSrc, 1.5);
   updateVoice(audio.booster, thrB, dBoost, booster.position, 2.3);
   // estampido de la reentrada de la nave (se genera arriba y llega con retardo)
-  if (shipStarted && hasShip() && S.phase < 3) { const m = machOf(Math.hypot(S.vx, S.vy, S.vz), S.y); if (!shipBoomDone && prevMachS >= 1 && m < 1) { shipBoomDone = true; playBoom(shipSrc, 'Nave'); triggerShock(shockS); } prevMachS = m; }
+  if (shipStarted && hasShip() && S.phase < 3) { const m = machOf(Math.hypot(S.vx, S.vy, S.vz), S.y); if (!shipBoomDone && prevMachS >= 1 && m < 1) { shipBoomDone = true; playBoom(shipSrc, 'Nave'); triggerShock(shockS, S.y); } prevMachS = m; }
   // sacudón de cámara y vibración de los controles
   let shake = Math.max(0, (audio.ship?.level ?? 0) + (audio.booster?.level ?? 0) - 0.6) * 0.5;
   for (let i = pendingBooms.length - 1; i >= 0; i--) {
@@ -3072,7 +3076,7 @@ restart(false);
 setView(8);
 renderer.setAnimationLoop(frame);
 window.__dbg = {
-  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, caption, shock: () => { triggerShock(shockS); triggerShock(shockB); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
+  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, caption, shock: () => { triggerShock(shockS); triggerShock(shockB, booster.position.y); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
 };

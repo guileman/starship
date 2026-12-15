@@ -17,7 +17,8 @@ Misiones: **Nave**, **Booster** (regreso desde 7 km, quemado 13 → 5 → 3 moto
 - Barra flotante de misión (Nave, Booster, Ambos, Reiniciar, Cerca del encendido) abajo al centro.
 - Modo celular automático (pantallas de menos de 520 px de alto o 760 px de ancho): sin mensajes en pantalla ni título, ventana de persecución, íconos y barra de misión compactos.
 - Más instalaciones de Starbase: Pad 2 (torre, OLM-B con zanja de llamas, tanques horizontales y diluvio) en su ubicación real, planta de separación de aire, vaporizadores y agua de diluvio del Pad 1, sitio de pruebas Massey's y sitio de producción (Mega Bay 1 y 2, High Bay, Mid Bay, Starfactory, Gigabay, Stargate, Rocket Garden y granja solar) en ubicaciones aproximadas.
-- Nube de condensación en cada extremo del vehículo al bajar de Mach 1 (1–2 s, latido aleatorio).
+- Nube de condensación en cada extremo del vehículo al bajar de Mach 1 (1–2 s, latido aleatorio), solo con aire húmedo.
+- Estelas de condensación y nubes de choque según la humedad del aire: plenas bajo 2 km, decrecen hasta desaparecer a 8 km.
 - Vista por defecto: Prensa — Highway 4.
 - Portada de inicio con imagen propia (`assets/portada.jpg`).
 - Ventana de persecución (P): una cámara fija al vehículo en una esquina, también como panel en VR.

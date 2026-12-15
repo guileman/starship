@@ -555,7 +555,7 @@ function playBoom(src, label) {
   const delay = audio.delayOn ? d / 343 : 0;
   pendingBooms.push({ at: tWall + delay, amp: clamp(5000 / (d + 1500), 0.6, 2.2) });
   eventsLog.push([simT, `${label}: estampido sónico (llega en ${fmt(delay, 1)} s)`]);
-  if (label !== 'Prueba') { const e = EXPLAIN.boom; caption(label + ' · ' + e[0], e[1] + (delay > 0.4 ? ` Llegará a esta cámara en ${fmt(delay, 1)} s.` : ''), label === 'Booster' ? 'b' : 's'); }
+  if (label !== 'Prueba') { const e = EXPLAIN.boom; caption(label + ' · ' + e[0], e[1] + (delay > 0.4 ? ` Llegará a esta cámara en ${fmt(delay, 1)} s.` : ''), label === 'Booster' ? 'b' : 's', simT, `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}.`); }
   soundCaption(label === 'Prueba' ? 'Estampido de prueba' : `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}`, d, delay);
   if (!audio.ctx) return;
   const s = audio.ctx.createBufferSource(); s.buffer = audio.boomBuf;
@@ -592,9 +592,10 @@ const EXPLAIN = {
   b_olm: ['Booster · sobre la mesa', 'Los brazos bajan el booster y lo apoyan en la mesa de lanzamiento (OLM).'],
   boom: ['Estampido sónico', 'Al bajar de Mach 1, la onda de choque que acompañaba al vehículo se desprende y viaja hasta el suelo como un trueno doble.'],
 };
+const SAY = {"s_start": "La nave cae panza abajo, con los motores apagados.", "s_check": "La nave prueba sus cardanes antes del encendido.", "ign": "Encendido de la nave. Comienza el giro.", "flipEnd": "Fin del giro. La nave queda vertical y frena.", "eng2": "La nave apaga un motor. Quedan dos.", "eng1": "Queda un solo motor para el aterrizaje.", "touchdown": "La nave aterrizó.", "b_check": "El booster prueba sus cardanes antes del encendido.", "ign13": "Encendido del booster con trece motores.", "eng5": "El booster apaga ocho motores. Quedan cinco.", "eng3": "Quedan los tres motores centrales. Aproximación final a la torre.", "catch": "Captura. Los brazos de la torre atraparon al booster.", "b_olm": "El booster quedó apoyado en la mesa de lanzamiento."};
 let capsOn = true;
 const capsEl = document.getElementById('caps'), capList = [], pendingCaps = [];
-function caption(title, text, kind = 's', t = simT) {
+function caption(title, text, kind = 's', t = simT, say = null) {
   if (!capsOn) return;
   // se apilan hacia abajo; quedan visibles los últimos 3 y el más viejo se desvanece cuando entra uno nuevo
   const d = document.createElement('div'); d.className = 'cap ' + kind; d.style.opacity = 0; d.style.transform = 'translateY(8px)';
@@ -607,7 +608,7 @@ function caption(title, text, kind = 's', t = simT) {
     setTimeout(() => el.remove(), 800);
   }
   vrCapsDirty = true;
-  speak(title, text);
+  speak(say || title + '. ' + text);
 }
 let vrCapFade = 1;
 // ---- voz (texto a voz del navegador)
@@ -625,26 +626,27 @@ function ttsClean(t) {
     .replace(/(\d) km\b/g, '$1 kilómetros').replace(/(\d) m\b/g, '$1 metros').replace(/(\d) s\b/g, '$1 segundos')
     .replace(/\bOLM\b/g, 'o ele eme').replace(/—/g, ',');
 }
-function speak(title, text) {
+function speak(phrase) {
   if (!TTS || !ttsOn || !audio.on) return;
   try {
-    TTS.cancel();                                     // un mensaje a la vez, como en pantalla
-    const u = new SpeechSynthesisUtterance(ttsClean(title + '. ' + text));
+    if (TTS.pending) TTS.cancel();                    // frases cortas en fila; si se acumulan (tiempo acelerado), se descarta lo viejo
+    const u = new SpeechSynthesisUtterance(ttsClean(phrase));
     u.lang = ttsVoice ? ttsVoice.lang : 'es-AR'; if (ttsVoice) u.voice = ttsVoice;
     u.rate = 1.05; u.volume = clamp(+$('vol').value / 100, 0.2, 1);
     TTS.speak(u);
   } catch (e) {}
 }
 function setVoice(on) { ttsOn = on; $('tVoice').classList.toggle('on', on); if (!on && TTS) TTS.cancel(); vrMenuDirty = true; }
-function explain(key, kind, t) { const e = EXPLAIN[key]; if (e) caption(e[0], e[1], kind, t); }
+function explain(key, kind, t) { const e = EXPLAIN[key]; if (e) caption(e[0], e[1], kind, t, SAY[key]); }
 // el sonido llega a la cámara con el retardo de la distancia: aviso cuando efectivamente se escucha
 function soundCaption(what, d, delay) {
   if (!audio.delayOn || delay < 0.4) return;
-  pendingCaps.push({ at: tWall + delay, title: '🔊 Llega el sonido', kind: 'snd',
+  const say = 'Llega el sonido ' + (/estampido/i.test(what) ? 'del estampido' : /booster/.test(what) ? 'del encendido del booster' : /nave/.test(what) ? 'del encendido de la nave' : '') + '.';
+  pendingCaps.push({ at: tWall + delay, title: '🔊 Llega el sonido', kind: 'snd', say,
     text: `${what}: recorrió ${d >= 1000 ? fmt(d / 1000, 1) + ' km' : fmt(d) + ' m'} hasta «${VIEWS[viewIdx].name}» en ${fmt(delay, 1)} s (343 m/s). Lo viste antes de oírlo.` });
 }
 function updateCaps() {
-  for (let i = pendingCaps.length - 1; i >= 0; i--) if (tWall >= pendingCaps[i].at) { const c = pendingCaps.splice(i, 1)[0]; caption(c.title, c.text, c.kind); }
+  for (let i = pendingCaps.length - 1; i >= 0; i--) if (tWall >= pendingCaps[i].at) { const c = pendingCaps.splice(i, 1)[0]; caption(c.title, c.text, c.kind, simT, c.say); }
   if (vrCapFade < 1) { vrCapFade = Math.min(1, vrCapFade + 0.05); capPanel.material.opacity = vrCapFade; }
 }
 let vrCapsDirty = false;
@@ -841,7 +843,7 @@ toggle('tShadows', v => { shadowsOn = v; sun.castShadow = v && TODS[todKey].el >
 toggle('tPeople', v => people.visible = v);
 $('tPip').onclick = () => setPip(!pipOn);
 $('tVoice').onclick = () => setVoice(!ttsOn);
-$('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz', 'Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
+$('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz. Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
 toggle('tCaps', v => { capsOn = v; if (!v) { if (TTS) TTS.cancel(); capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
 let sideOpen = false;
 function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }

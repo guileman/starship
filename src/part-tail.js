@@ -596,14 +596,17 @@ let capsOn = true;
 const capsEl = document.getElementById('caps'), capList = [], pendingCaps = [];
 function caption(title, text, kind = 's', t = simT) {
   if (!capsOn) return;
-  // queda uno solo: el anterior se desvanece cuando llega el nuevo
-  for (const c of capList) { const el = c.el; Object.assign(el.style, { position: 'absolute', left: '0', right: '0', top: '0' }); el.style.opacity = 0; el.style.transform = 'translateY(-8px)'; setTimeout(() => el.remove(), 700); }
-  capList.length = 0;
+  // se apilan hacia abajo; quedan visibles los últimos 3 y el más viejo se desvanece cuando entra uno nuevo
   const d = document.createElement('div'); d.className = 'cap ' + kind; d.style.opacity = 0; d.style.transform = 'translateY(8px)';
   d.innerHTML = `<b><i>T+${fmt(t, 1)}</i>${title}</b>${text}`;
   capsEl.appendChild(d); requestAnimationFrame(() => requestAnimationFrame(() => { d.style.opacity = 1; d.style.transform = 'none'; }));
   capList.push({ el: d, title, text, kind, t, born: tWall });
-  vrCapsDirty = true; vrCapFade = 0;
+  while (capList.length > 3) {
+    const el = capList.shift().el; el.style.maxHeight = el.offsetHeight + 'px';
+    requestAnimationFrame(() => { el.classList.add('gone'); });
+    setTimeout(() => el.remove(), 800);
+  }
+  vrCapsDirty = true;
   speak(title, text);
 }
 let vrCapFade = 1;
@@ -1198,7 +1201,7 @@ function placeVrPanels(dt) {
   put(infoPanel, 0, 0.85, -0.02, -0.12);
   put(telePanel, 0.62, 0.8, 0.02, -0.05);
   put(pipPanel, -0.62, 0.8, 0.02, -0.05);
-  put(capPanel, 0, 0.85, 0.16, -0.05);
+  put(capPanel, 0, 0.85, 0.22, -0.05);
   put(vrMenu, 0, 0.72, -0.5, -0.7);
 }
 // --- panel de telemetría en VR
@@ -1347,16 +1350,16 @@ function renderPipDesktop() {
   renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
 }
 // mensajes de eventos en VR: cartel sobre la telemetría
-const capCv = document.createElement('canvas'); capCv.width = 1600; capCv.height = 330;
+const capCv = document.createElement('canvas'); capCv.width = 1600; capCv.height = 520;
 const capTex = new THREE.CanvasTexture(capCv); capTex.colorSpace = THREE.SRGBColorSpace;
-const capPanel = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0 * 330 / 1600), new THREE.MeshBasicMaterial({ map: capTex, transparent: true, depthTest: false, opacity: 1 }));
+const capPanel = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0 * 520 / 1600), new THREE.MeshBasicMaterial({ map: capTex, transparent: true, depthTest: false, opacity: 1 }));
 capPanel.renderOrder = 11; capPanel.visible = false; rig.add(capPanel);
 function drawVrCaps() {
-  const g = capCv.getContext('2d'); g.clearRect(0, 0, 1600, 330);
-  const list = capList.slice(-1); let y = 330;
+  const g = capCv.getContext('2d'); g.clearRect(0, 0, 1600, 520);
+  const list = capList.slice(-3); let y = 520;
   const wrap = (txt, maxW) => { const words = txt.split(' '), lines = []; let l = ''; for (const w of words) { const t = l ? l + ' ' + w : w; if (g.measureText(t).width > maxW && l) { lines.push(l); l = w; } else l = t; } if (l) lines.push(l); return lines; };
   for (let i = list.length - 1; i >= 0; i--) {
-    const c = list[i]; g.font = '30px system-ui'; const lines = wrap(c.text, 1480).slice(0, 3);
+    const c = list[i]; g.font = '30px system-ui'; const lines = wrap(c.text, 1480).slice(0, 2);
     const h = 58 + lines.length * 38 + 14; y -= h + 8; if (y < 0) break;
     g.fillStyle = 'rgba(8,10,14,.86)'; g.beginPath(); g.roundRect(0, y, 1600, h, 14); g.fill();
     g.fillStyle = c.kind === 'b' ? '#4fb3ff' : c.kind === 'snd' ? '#f2d14b' : '#ff7a2f'; g.fillRect(0, y, 10, h);

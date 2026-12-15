@@ -77,6 +77,11 @@ aimShadow(new THREE.Vector3(-10, 0, -130));
 
 // ---------------------------------------------------------------- terreno (Boca Chica)
 const coastX = z => 1300 + 80 * Math.sin(z / 900) + 30 * Math.sin(z / 260 + 1.3);
+// costa lejana: igual que la cercana dentro de la grilla y, afuera, con la curva del Golfo (Texas hacia el noroeste) y ondulaciones
+const coastFar = z => coastX(z) + sstep(8000, 14000, Math.abs(z)) * (-0.2 * Math.max(0, -z - 9000) + 0.1 * Math.max(0, z - 9000) + 600 * Math.sin(z / 23000) + 250 * Math.sin(z / 7100 + 2));
+const COAST_GLSL = `float coastF(float z){ float c = 1300.0 + 80.0 * sin(z / 900.0) + 30.0 * sin(z / 260.0 + 1.3);
+  float w = smoothstep(8000.0, 14000.0, abs(z));
+  return c + w * (-0.2 * max(0.0, -z - 9000.0) + 0.1 * max(0.0, z - 9000.0) + 600.0 * sin(z / 23000.0) + 250.0 * sin(z / 7100.0 + 2.0)); }`;
 function siteMask(x, z) {
   const a = 1 - sstep(130, 175, Math.hypot(x, z));                                   // pad
   const bx = Math.max(-140 - x, 0, x - 110), bz = Math.max(SITE.z - 120 - z, 0, z - (SITE.z + 115));
@@ -222,12 +227,12 @@ water.rotation.x = -Math.PI / 2; water.position.y = -1.2;
     sh.uniforms.uMask = { value: maskTex };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ; uniform sampler2D uMask;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ; uniform sampler2D uMask;\n' + COAST_GLSL)
       .replace('void main() {', `void main() {
   vec2 muv = vec2((vWXZ.x - (${X0}.0)) / ${X1 - X0}.0, (vWXZ.y - (${Z0}.0)) / ${Z1 - Z0}.0);
   bool inside = muv.x > 0.0 && muv.x < 1.0 && muv.y > 0.0 && muv.y < 1.0;
   if (inside && texture2D(uMask, muv).r > 0.5) discard;
-  if (!inside && vWXZ.x < 1250.0) discard;`);
+  if (!inside && vWXZ.x < coastF(vWXZ.y)) discard;`);
   };
   // tierra lejana fuera de la grilla del terreno (oeste, norte y sur), para que el horizonte sea continuo
   // textura única de 160 × 160 km con el mismo patrón que el borde de la grilla (colores en lineal → se guardan como sRGB)
@@ -241,15 +246,23 @@ water.rotation.x = -Math.PI / 2; water.position.y = -1.2;
   fg.putImageData(fim, 0, 0);
   const farTex = new THREE.CanvasTexture(fcv); farTex.colorSpace = THREE.SRGBColorSpace; farTex.flipY = false; farTex.anisotropy = 4;
   const farMat = new THREE.MeshLambertMaterial({ map: farTex, color: new THREE.Color(0.78, 0.78, 0.78) });   // igual brillo que el terreno (que se multiplica por su textura de detalle)
-  const strip = (x0, x1, z0, z1) => {
-    farStrips.push(null);
-    const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0); g.rotateX(-Math.PI / 2); g.translate((x0 + x1) / 2, 0.45, (z0 + z1) / 2);
-    { const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + FR) / (2 * FR), (p.getZ(i) + FR) / (2 * FR)); }
-    const m = new THREE.Mesh(g, farMat); m.receiveShadow = false; scene.add(m); farStrips[farStrips.length - 1] = m;
-  };
-  strip(-400000, X0 + 2, -400000, 400000);       // oeste (hasta el horizonte)
-  strip(X0, 1250, -400000, Z0 + 2);              // norte
-  strip(X0, 1250, Z1 - 2, 400000);               // sur
+  // tierra lejana: una sola malla que sigue la costa (filas en z, columnas en x hasta la costa); la grilla de detalle la tapa por dentro
+  {
+    const NZ = 260, NX = 40, pos = [], uv = [], idx = [];
+    const zmap = u => Math.sign(u) * 400000 * Math.pow(Math.abs(u), 2.2);
+    for (let j = 0; j <= NZ; j++) {
+      const z = zmap(j / NZ * 2 - 1), xc = coastFar(z) + 40;
+      for (let i = 0; i <= NX; i++) {
+        const t = i / NX, x = -400000 + (xc + 400000) * (1 - Math.pow(1 - t, 3));
+        pos.push(x, 0.3, z); uv.push((x + FR) / (2 * FR), (z + FR) / (2 * FR));
+      }
+    }
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const a0 = j * (NX + 1) + i, b0 = a0 + 1, c0 = a0 + NX + 1, d0 = c0 + 1; idx.push(a0, c0, b0, b0, c0, d0); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, farMat); m.frustumCulled = false; scene.add(m); farStrips.push(m);
+  }
 }
 scene.add(water);
 // Rompiente: franja de espuma sobre la costa

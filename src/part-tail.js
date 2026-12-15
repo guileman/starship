@@ -558,17 +558,15 @@ const focusVeh = () => {
 const twFaceZ = SITE.z + TOWER_HALF;
 const PAD_LOOK = [0, 20, 0], OLM_LOOK = [0, 50, SITE.z];
 const VIEWS = [
-  { name: 'Bajo la plataforma (18 m)', pos: [-13, 0, 12.5], look: PAD_LOOK, ground: true },
-  { name: 'Junto a la nave — altura persona', pos: [-8.6, 0, 7.0], look: [0, 18, 0], ground: true },
-  { name: 'Borde del pad (45 m)', pos: [-34, 0, 30], look: PAD_LOOK, ground: true },
-  { name: 'Mesa OLM — persona a 40 m', pos: [27, 0, SITE.z + 30], look: OLM_LOOK, ground: true },
-  { name: 'Debajo de la mesa OLM', pos: [1.5, 0, SITE.z + 2], look: [0, 80, SITE.z + 30], ground: true },
-  { name: 'Pie de la torre', pos: [TOWER_X + 4, 0, twFaceZ + 9], look: [0, 40, SITE.z], ground: true },
-  { name: 'Torre — plataforma 45 m', pos: [TOWER_X, 45, twFaceZ + 3], look: [0, 30, -100] },
-  { name: 'Torre — plataforma 90 m', pos: [TOWER_X, 90, twFaceZ + 3], look: [0, 30, -100] },
-  { name: 'Torre — chopstick (captura)', chop: true, look: [0, 75, SITE.z] },
-  { name: 'Torre — azotea 146 m', pos: [TOWER_X + 2, TOWER_TOP, SITE.z + 6], look: [0, 0, -100] },
-  { name: 'Médanos de la playa', pos: [1180, null, 160], look: [0, 60, -100], ground: true, beach: true },
+  { name: 'Cámara remota del pad (150 m)', pos: [-110, 0, 100], look: [0, 25, 0], ground: true },
+  { name: 'Junto a la nave posada (30 m)', pos: [-21, 0, 21], look: [0, 22, 0], ground: true },
+  { name: 'Cámara remota de la torre (200 m)', pos: [150, 0, SITE.z + 130], look: [0, 60, SITE.z], ground: true },
+  { name: 'Cámara en la torre — 45 m', pos: [TOWER_X, 45, twFaceZ + 3], look: [0, 30, -100] },
+  { name: 'Cámara en la torre — 90 m', pos: [TOWER_X, 90, twFaceZ + 3], look: [0, 30, -100] },
+  { name: 'Cámara en el chopstick', chop: true, look: [0, 75, SITE.z] },
+  { name: 'Cámara en la azotea — 146 m', pos: [TOWER_X + 2, TOWER_TOP, SITE.z + 6], look: [0, 0, -100] },
+  { name: 'Playa de Boca Chica (1,2 km)', pos: [1180, null, 160], look: [0, 60, -100], ground: true, beach: true },
+  { name: 'Prensa — Highway 4 (4 km)', pos: [-4000, null, ROAD_Z + 18], look: [0, 80, -130], ground: true },
   { name: 'Público — South Padre Island (8 km)', pos: [-130, null, -8480], look: [0, 180, -260], ground: true },
   { name: 'Persecución — nave', chase: 'ship' },
   { name: 'Persecución — booster', chase: 'booster' },
@@ -737,7 +735,7 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 document.querySelectorAll('#start .modes button').forEach(b => b.onclick = () => {
   initAudio(); $('start').style.display = 'none'; mission = b.dataset.m; restart(false);
   if (!SAT.ok && !SAT.loading) setSatellite(true);
-  setView(mission === 'booster' ? 3 : 0);
+  setView(mission === 'booster' ? 2 : 0);
 });
 
 // ================================================================ TERRENO SATELITAL (Esri World Imagery)
@@ -782,7 +780,7 @@ function sampleBest(x, z) { const [e, n] = worldToMap(x, z); for (const L of SAT
 // uniforms compartidos por el terreno y la tierra lejana
 const satU = { uSat: { value: 0 }, uSatOrigin: { value: new THREE.Vector2() }, uSatRot: { value: 0 },
   uL0: { value: null }, uL1: { value: null }, uL2: { value: null }, uB0: { value: new THREE.Vector4() }, uB1: { value: new THREE.Vector4() }, uB2: { value: new THREE.Vector4() } };
-function patchSatMaterial(mat) {
+function patchSatMaterial(mat, extra = '') {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, satU);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSatW;')
@@ -791,7 +789,8 @@ function patchSatMaterial(mat) {
 varying vec2 vSatW; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2; uniform vec4 uB0, uB1, uB2;
 float satW(vec2 uv){ vec2 d = min(uv, 1.0 - uv); return smoothstep(0.0, 0.04, min(d.x, d.y)); }
 vec2 satUV(vec2 en, vec4 B){ return vec2((en.x - B.x) / (B.y - B.x), (en.y - B.z) / (B.w - B.z)); }`)
-      .replace('#include <map_fragment>', `#include <map_fragment>
+      .replace('#include <map_fragment>', `${extra}
+#include <map_fragment>
 if (uSat > 0.5) {
   vec2 r = vSatW - uSatOrigin; float c = cos(uSatRot), s = sin(uSatRot);
   vec2 en = vec2(r.x * c - r.y * s, -(r.x * s + r.y * c));
@@ -805,7 +804,7 @@ if (uSat > 0.5) {
   mat.needsUpdate = true;
 }
 patchSatMaterial(terrain.material);
-if (farStrips[0]) patchSatMaterial(farStrips[0].material);
+if (farStrips[0]) patchSatMaterial(farStrips[0].material, 'if (abs(vSatW.x - 450.0) < 8900.0 && abs(vSatW.y + 150.0) < 8900.0) discard;');
 function updateSatUniforms() {
   satU.uSat.value = SAT.on && SAT.ok ? 1 : 0;
   satU.uSatOrigin.value.set(SITE.x + SAT.offE, SITE.z - SAT.offN);

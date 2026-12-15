@@ -469,14 +469,23 @@ function initAudio() {
   const wlp = ctx.createBiquadFilter(); wlp.type = 'lowpass'; wlp.frequency.value = 300; const wg = ctx.createGain(); wg.gain.value = 0.05;
   wind.connect(wlp).connect(wg).connect(master); wind.start();
   // estampido sónico: doble onda N (proa y cola) + retumbo largo que rebota en el terreno
-  const bb = ctx.createBuffer(2, sr * 3, sr);
+  const BL = 8, bb = ctx.createBuffer(2, sr * BL, sr);
   for (let ch = 0; ch < 2; ch++) {
     const bd = bb.getChannelData(ch);
     const nwave = (t0, dur, amp) => { const a = Math.floor(t0 * sr), n = Math.floor(dur * sr); for (let i = 0; i < n; i++) bd[a + i] += amp * (1 - 2 * i / n); };
     nwave(0.0, 0.11, 1); nwave(0.21 + ch * 0.004, 0.11, 0.95);
-    let l = 0;
-    for (let i = Math.floor(0.05 * sr); i < bd.length; i++) { const t = i / sr; l = (l + 0.03 * (Math.random() * 2 - 1)) / 1.03; bd[i] += l * 2.2 * Math.exp(-(t - 0.05) * 1.6) * Math.min(1, (t - 0.05) * 20); }
+    // ecos en el terreno y el mar (más suaves y tardíos)
+    for (const [t0, amp] of [[0.65 + ch * 0.03, 0.32], [1.35 - ch * 0.04, 0.2], [2.2 + ch * 0.05, 0.12]]) { nwave(t0, 0.16, amp); nwave(t0 + 0.21, 0.16, amp * 0.9); }
+    // retumbo que rueda como un trueno y se apaga de a poco
+    let l = 0, l2 = 0;
+    for (let i = Math.floor(0.05 * sr); i < bd.length; i++) {
+      const t = i / sr; l = (l + 0.03 * (Math.random() * 2 - 1)) / 1.03; l2 += 0.02 * (l - l2);
+      const env = (1 - Math.exp(-(t - 0.05) * 9)) * Math.exp(-(t - 0.05) * 0.6) * (0.75 + 0.25 * Math.sin(t * 2.1 + ch));
+      bd[i] += (l * 1.6 + l2 * 5) * env;
+    }
     for (let i = 1; i < bd.length; i++) bd[i] = bd[i] * 0.55 + bd[i - 1] * 0.45;
+    // fundido final de 2 s: termina en silencio, sin corte
+    for (let i = 0; i < bd.length; i++) { const t = i / sr; if (t > BL - 2) bd[i] *= 0.5 + 0.5 * Math.cos(Math.PI * (t - (BL - 2)) / 2); }
   }
   const boomBus = ctx.createGain(); boomBus.gain.value = 1;
   boomBus.connect(master);
@@ -490,7 +499,7 @@ function initAudio() {
       lp += 0.25 * ((Math.random() * 2 - 1) - lp);
       const blast = lp * 1.8 * Math.exp(-t * 7) * Math.min(1, t * 900);
       const crack = (Math.random() < 0.012 * Math.exp(-t * 1.3) ? (Math.random() * 2 - 1) * 1.6 : 0) * Math.exp(-t * 1.5);
-      d[i] = thump * 1.25 + blast + crack;
+      d[i] = (thump * 1.25 + blast + crack) * (t > 2 ? 0.5 + 0.5 * Math.cos(Math.PI * (t - 2)) : 1);   // fundido final
     }
   }
   Object.assign(audio, { ctx, master, ship: voice(560), booster: voice(420), boomBuf: bb, boomBus, wg, ignBuf: ib });
@@ -839,7 +848,7 @@ function patchSatMaterial(mat, extra = '') {
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSatW = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec2 vSatW; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2; uniform vec4 uB0, uB1, uB2;
-float satW(vec2 uv){ vec2 d = min(uv, 1.0 - uv); return smoothstep(0.0, 0.04, min(d.x, d.y)); }
+float satW(vec2 uv){ vec2 d = min(uv, 1.0 - uv); return smoothstep(0.0, 0.08, min(d.x, d.y)); }
 vec2 satUV(vec2 en, vec4 B){ return vec2((en.x - B.x) / (B.y - B.x), (en.y - B.z) / (B.w - B.z)); }`)
       .replace('#include <map_fragment>', `${extra}
 #include <map_fragment>
@@ -847,10 +856,12 @@ if (uSat > 0.5) {
   vec2 r = vSatW - uSatOrigin; float c = cos(uSatRot), s = sin(uSatRot);
   vec2 en = vec2(r.x * c - r.y * s, -(r.x * s + r.y * c));
   vec2 u2 = satUV(en, uB2), u1 = satUV(en, uB1), u0 = satUV(en, uB0);
+  // fuera de la foto se mantiene la tierra procedural (antes se estiraba el borde de la imagen hasta el horizonte)
+  float w2 = satW(u2) * step(0.0, u2.x) * step(u2.x, 1.0) * step(0.0, u2.y) * step(u2.y, 1.0);
   vec3 col = texture2D(uL2, clamp(u2, 0.0, 1.0)).rgb;
   col = mix(col, texture2D(uL1, clamp(u1, 0.0, 1.0)).rgb, satW(u1));
   col = mix(col, texture2D(uL0, clamp(u0, 0.0, 1.0)).rgb, satW(u0));
-  diffuseColor.rgb = col * 1.15;
+  diffuseColor.rgb = mix(diffuseColor.rgb, col * 1.15, w2);
 }`);
   };
   mat.needsUpdate = true;
@@ -1347,7 +1358,7 @@ function frame() {
   let shake = Math.max(0, (audio.ship?.level ?? 0) + (audio.booster?.level ?? 0) - 0.6) * 0.5;
   for (let i = pendingBooms.length - 1; i >= 0; i--) {
     const b = pendingBooms[i], dtb = tWall - b.at;
-    if (dtb >= 0) { shake += b.amp * 2.5 * Math.exp(-dtb * 3.5) * (dtb < 0.35 ? 1 : 0.5); if (dtb > 2) pendingBooms.splice(i, 1); }
+    if (dtb >= 0) { shake += b.amp * (2.5 * Math.exp(-dtb * 4) + 0.35 * Math.exp(-dtb * 0.7)); if (dtb > 6) pendingBooms.splice(i, 1); }
   }
   audio.shake = shake;
   if (renderer.xr.isPresenting && shake > 0.05) {

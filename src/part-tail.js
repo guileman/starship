@@ -17,6 +17,8 @@ const shipMats = {
   boosterSteel: new THREE.MeshStandardMaterial({ color: 0xdadde2, metalness: 0.6, roughness: 0.36, envMapIntensity: 1.15 }),
   soot: new THREE.MeshStandardMaterial({ color: 0x2b2826, metalness: 0.3, roughness: 0.7 }),
 };
+// las losetas son una capa casi pegada al casco: sin este desplazamiento de profundidad se mezclan con el acero a distancia (manchas)
+shipMats.tile.polygonOffset = true; shipMats.tile.polygonOffsetFactor = -2; shipMats.tile.polygonOffsetUnits = -8;
 shipMats.tile.onBeforeCompile = (sh) => {
   sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', 'vMapUv = vec2(atan(position.z, position.x) * 4.5 / 0.9, position.y / 0.9) * 0.18;');
 };

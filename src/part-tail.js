@@ -626,8 +626,45 @@ function ttsClean(t) {
     .replace(/(\d) km\b/g, '$1 kilómetros').replace(/(\d) m\b/g, '$1 metros').replace(/(\d) s\b/g, '$1 segundos')
     .replace(/\bOLM\b/g, 'o ele eme').replace(/—/g, ',');
 }
+// ---- voz grabada (Piper "Daniela", es_AR): cada frase fija está embebida como Opus; si falta, se usa la voz del navegador
+const voiceBufs = {}; let voiceQueue = [], voicePlaying = null;
+function voiceBuf(key) {
+  if (!audio.ctx || !window.VOICE_CLIPS || !window.VOICE_CLIPS[key]) return null;
+  if (!voiceBufs[key]) {
+    const bin = atob(window.VOICE_CLIPS[key]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    voiceBufs[key] = audio.ctx.decodeAudioData(u.buffer).catch(() => null);
+  }
+  return voiceBufs[key];
+}
+function radioCurve() { const n = 1024, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * 2.6) / Math.tanh(2.6); } return c; }
+let _rc = null;
+async function playVoiceClip(p) {
+  const buf = await p; if (!buf) return false;
+  const ctx = audio.ctx, src = ctx.createBufferSource(); src.buffer = buf;
+  const out = ctx.createGain(); out.gain.value = clamp(+$('vol').value / 100, 0, 1.5) * 1.1; out.connect(ctx.destination);
+  if (radioOn) {   // la voz misma pasa por "la radio": banda de teléfono, saturación y un poco más de presencia
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 380; hp.Q.value = 0.9;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3000; lp.Q.value = 0.9;
+    const pk = ctx.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 1700; pk.gain.value = 6; pk.Q.value = 1;
+    const ws = ctx.createWaveShaper(); ws.curve = _rc || (_rc = radioCurve()); ws.oversample = '2x';
+    const pre = ctx.createGain(); pre.gain.value = 1.6;
+    src.connect(hp).connect(pk).connect(pre).connect(ws).connect(lp).connect(out);
+  } else src.connect(out);
+  return new Promise(res => {
+    src.onended = () => { radioStop(false); voicePlaying = null; res(true); nextVoice(); };
+    radioStart(); voicePlaying = src; src.start(audio.ctx.currentTime + (radioOn ? 0.22 : 0));
+  });
+}
+function nextVoice() { if (voicePlaying || !voiceQueue.length) return; playVoiceClip(voiceQueue.shift()); }
+function stopVoice() { voiceQueue = []; if (voicePlaying) { try { voicePlaying.onended = null; voicePlaying.stop(); } catch (e) {} voicePlaying = null; radioStop(true); } }
 function speak(phrase) {
-  if (!TTS || !ttsOn || !audio.on) return;
+  if (!ttsOn || !audio.on) return;
+  const key = ttsClean(phrase), p = voiceBuf(key);
+  if (p) {
+    if (voiceQueue.length >= 1) voiceQueue = [];          // si se acumulan (tiempo acelerado), se descarta lo viejo
+    voiceQueue.push(p); nextVoice(); return;
+  }
+  if (!TTS) return;
   try {
     if (TTS.pending) TTS.cancel();                    // frases cortas en fila; si se acumulan (tiempo acelerado), se descarta lo viejo
     const u = new SpeechSynthesisUtterance(ttsClean(phrase));
@@ -680,7 +717,7 @@ function radioStop(silent) {
   if (!silent) { radioBeep(t + 0.05, 2475); radioBurst(t + 0.3, 0.22, 0.3, 1400); }
 }
 function setRadio(on) { radioOn = on; $('tRadio').classList.toggle('on', on); if (!on) radioStop(true); vrMenuDirty = true; }
-function setVoice(on) { ttsOn = on; $('tVoice').classList.toggle('on', on); if (!on && TTS) { TTS.cancel(); radioStop(true); } vrMenuDirty = true; }
+function setVoice(on) { ttsOn = on; $('tVoice').classList.toggle('on', on); if (!on) { stopVoice(); if (TTS) { TTS.cancel(); radioStop(true); } } vrMenuDirty = true; }
 function explain(key, kind, t) { const e = EXPLAIN[key]; if (e) caption(e[0], e[1], kind, t, e[0] + '. ' + e[1]); }   // la voz lee el mensaje completo (estos textos no llevan datos de la cámara)
 // el sonido llega a la cámara con el retardo de la distancia: aviso cuando efectivamente se escucha
 function soundCaption(what, d, delay) {
@@ -702,7 +739,7 @@ const hasBooster = () => mission !== 'ship';
 function restart(near) {
   ensureTune(); prevMachS = prevMachB = 0; prevEngS = prevEngB = 0;
   simT = 0; shipStarted = false; boomDone = false; shipBoomDone = !!near; pendingBooms.length = 0; eventsLog.length = 0; histS.length = histB.length = 0;
-  evS.n = 0; evB.n = 0; pendingCaps.length = 0; capList.forEach(c => c.el.remove()); capList.length = 0; vrCapsDirty = true; chkS = chkB = false;
+  evS.n = 0; evB.n = 0; pendingCaps.length = 0; capList.forEach(c => c.el.remove()); capList.length = 0; vrCapsDirty = true; chkS = chkB = false; stopVoice();
   S = SIM.create(hShip0);
   if (near && mission === 'ship') S = SIM.nearFlip({}, 2400, hShip0);
   B = hasBooster() ? BSIM.create(CATCH_TARGET(), hBooster0) : null;
@@ -917,7 +954,7 @@ $('tPip').onclick = () => setPip(!pipOn);
 $('tVoice').onclick = () => setVoice(!ttsOn);
 $('tRadio').onclick = () => setRadio(!radioOn);
 $('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz. Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
-toggle('tCaps', v => { capsOn = v; if (!v) { if (TTS) TTS.cancel(); capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
+toggle('tCaps', v => { capsOn = v; if (!v) { stopVoice(); if (TTS) TTS.cancel(); capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
 let sideOpen = false;
 function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('views').classList.toggle('shift', on); $('caps').classList.toggle('narrow', on); $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }
 $('sideHead').onclick = () => setSideOpen(!sideOpen); setSideOpen(false);
@@ -1893,7 +1930,7 @@ restart(false);
 setView(0);
 renderer.setAnimationLoop(frame);
 window.__dbg = {
-  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, caption, radioStart, radioStop, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
+  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, caption, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
 };

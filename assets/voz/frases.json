@@ -1,0 +1,22 @@
+[
+ "Nave, caída panza abajo. Cae acostada y con los motores apagados: el aire la frena y los 4 flaps la estabilizan, como un paracaidista.",
+ "Nave, chequeo de cardanes. Segundos antes del encendido, los Raptor se mueven sobre sus cardanes para probar los actuadores.",
+ "Nave, encendido y giro. Encienden los 3 Raptor de nivel del mar. El empuje vectorizado y los flaps la giran de horizontal a vertical en pocos segundos.",
+ "Nave, fin del giro. Ya vertical, con la cola abajo: frena con los motores y corrige la trayectoria hacia el pad.",
+ "Nave, corte a 2 motores. Más liviana y lenta, le sobra empuje: se apaga un Raptor.",
+ "Nave, un solo motor. El último tramo se hace con un Raptor, con el empuje justo para bajar suave.",
+ "Nave, aterrizaje. Las patas tocan el suelo y se cortan los motores. El venteo de gases sigue unos segundos.",
+ "Booster, chequeo de cardanes. Antes del quemado, los motores centrales se mueven sobre sus cardanes para probar los actuadores.",
+ "Booster, encendido de 13 motores. Empieza el quemado de aterrizaje con los 13 Raptor centrales para frenar la caída.",
+ "Booster, corte a 5 motores. Se apagan 8 de los 13: siguen 5, frenando y apuntando hacia la torre.",
+ "Booster, 3 motores centrales. Aproximación final: los 3 centrales, con cardán, llevan al booster entre los brazos de la torre.",
+ "Booster, captura. Los chopsticks lo atrapan por sus pernos de apoyo y se apagan los motores.",
+ "Booster, sobre la mesa. Los brazos bajan el booster y lo apoyan en la mesa de lanzamiento (o ele eme).",
+ "Estampido sónico de la nave. Al bajar de Mach 1, la onda de choque que acompañaba al vehículo se desprende y viaja hasta el suelo como un trueno doble.",
+ "Estampido sónico del booster. Al bajar de Mach 1, la onda de choque que acompañaba al vehículo se desprende y viaja hasta el suelo como un trueno doble.",
+ "Llega el sonido del estampido. Viajó por el aire desde el vehículo hasta esta cámara, por eso lo viste antes de oírlo.",
+ "Llega el sonido del encendido del booster. Viajó por el aire desde el vehículo hasta esta cámara, por eso lo viste antes de oírlo.",
+ "Llega el sonido del encendido de la nave. Viajó por el aire desde el vehículo hasta esta cámara, por eso lo viste antes de oírlo.",
+ "Llega el sonido . Viajó por el aire desde el vehículo hasta esta cámara, por eso lo viste antes de oírlo.",
+ "Prueba de voz. Así se leen los mensajes de cada evento."
+]

@@ -85,7 +85,10 @@
   <details><summary>Cámara</summary>
     <div class="note">Seguir con la mirada:</div>
     <div class="g4" id="follows"></div>
-    <label class="sl">Campo de visión <b id="fovV">70°</b></label><input type="range" id="fov" min="20" max="100" value="70">
+    <label class="sl">Zoom <b id="fovV">×1</b></label><input type="range" id="fov" min="0" max="1000" value="0">
+    <div class="g6" id="zooms"></div>
+    <div class="note">Rueda del mouse o Z / X para acercar y alejar (hasta ×80, como un teleobjetivo de seguimiento).</div>
+    <label class="sl">Teleobjetivo en VR <b id="teleV">×10</b></label><input type="range" id="tele" min="0" max="1000" value="526">
     <label class="sl">Altura de ojos <b id="eyeV">1,70 m</b></label><input type="range" id="eye" min="0.3" max="2.5" step="0.05" value="1.7">
   </details>
   <details><summary>Condiciones iniciales</summary>
@@ -134,7 +137,7 @@
   <details><summary>Modelo y ayuda</summary>
     <button onclick="document.getElementById('fileGlb').click()">📂 Cargar otro modelo de nave (.glb)</button>
     <input type="file" id="fileGlb" accept=".glb,.gltf">
-    <div class="note"><b>PC:</b> arrastrar = mirar · rueda = zoom · WASD = caminar (Shift rápido) · Q/E = bajar/subir · 1–9, 0 = vistas · R = reiniciar · G = cerca del encendido · Espacio = pausa · F = seguir · +/− = tiempo · M = menú · H = telemetría detallada · T = telemetría SpaceX</div>
+    <div class="note"><b>PC:</b> arrastrar = mirar · rueda o Z/X = zoom (hasta ×80) · WASD = caminar (Shift rápido) · Q/E = bajar/subir · 1–9, 0 = vistas · R = reiniciar · G = cerca del encendido · Espacio = pausa · F = seguir · +/− = tiempo · M = menú · H = telemetría detallada · T = telemetría SpaceX</div>
     <div class="note"><b>Quest:</b> el menú completo queda siempre adelante-abajo y gira con tu cuerpo; se usa apuntando con el control y gatillo (X lo oculta/muestra) · gatillo der./izq. = vista siguiente/anterior · A = reiniciar · B = pausa · Y = cerca del encendido · stick izq. = caminar · stick der. = girar · click stick izq. = telemetría</div>
   </details>
 </div>

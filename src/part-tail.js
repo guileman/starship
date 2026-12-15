@@ -363,7 +363,14 @@ function buildClouds(amount) {
   const m = new THREE.Mesh(g, cloudMat); m.frustumCulled = false; m.renderOrder = -1; scene.add(m); CLOUDS.mesh = m;
   if (!CLOUDS.cirrus) {
     const c = document.createElement('canvas'); c.width = c.height = 512; const gg = c.getContext('2d');
-    for (let i = 0; i < 140; i++) { gg.strokeStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.08})`; gg.lineWidth = 4 + Math.random() * 18; gg.beginPath(); const x = Math.random() * 512, y = Math.random() * 512; gg.moveTo(x, y); gg.bezierCurveTo(x + 60, y - 20, x + 140, y + 25, x + 220 + Math.random() * 80, y + (Math.random() - 0.5) * 40); gg.stroke(); }
+    // textura repetible sin costuras: cada trazo se dibuja también desplazado ±512 px (envuelve en los bordes)
+    for (let i = 0; i < 140; i++) {
+      gg.strokeStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.08})`; gg.lineWidth = 4 + Math.random() * 18;
+      const x = Math.random() * 512, y = Math.random() * 512, ex = 220 + Math.random() * 80, ey = (Math.random() - 0.5) * 40;
+      for (const ox of [-512, 0, 512]) for (const oy of [-512, 0, 512]) {
+        gg.beginPath(); gg.moveTo(x + ox, y + oy); gg.bezierCurveTo(x + ox + 60, y + oy - 20, x + ox + 140, y + oy + 25, x + ox + ex, y + oy + ey); gg.stroke();
+      }
+    }
     const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 10);
     const ci = new THREE.Mesh(new THREE.PlaneGeometry(200000, 200000), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, opacity: 0.85, side: THREE.DoubleSide, fog: true }));
     ci.rotation.x = -Math.PI / 2; ci.position.set(0, 10500, -260); ci.renderOrder = -2; scene.add(ci); CLOUDS.cirrus = ci;
@@ -675,7 +682,17 @@ $('bNear').onclick = () => restart(true);
 $('bPause').onclick = () => setPause(!paused);
 $('bStep').onclick = () => { stepSim(1); };
 const slider = (id, out, fn, show) => { const el = $(id); const upd = () => { const v = +el.value; $(out).textContent = show(v); fn(v); }; el.oninput = upd; upd(); };
-slider('fov', 'fovV', v => { camera.fov = v; camera.updateProjectionMatrix(); }, v => v + '°');
+// zoom: el control va de ×1 a ×80 en escala logarítmica (campo de visión 70° → 0,9°)
+const ZMAX = 80, BASE_FOV = 70;
+const zoomOf = v => Math.pow(ZMAX, v / 1000), sliderOf = z => Math.round(Math.log(clamp(z, 1, ZMAX)) / Math.log(ZMAX) * 1000);
+let zoom = 1, teleZoom = 10;
+const fmtZ = z => '×' + (z < 10 ? fmt(z, 1) : fmt(z, 0));
+slider('fov', 'fovV', v => { zoom = zoomOf(v); camera.fov = BASE_FOV / zoom; camera.updateProjectionMatrix(); refreshZooms(); }, v => `${fmtZ(zoomOf(v))} (${fmt(BASE_FOV / zoomOf(v), 1)}°)`);
+slider('tele', 'teleV', v => { teleZoom = zoomOf(v); }, v => fmtZ(zoomOf(v)));
+function setZoom(z) { $('fov').value = sliderOf(z); $('fov').oninput(); }
+const ZOOMS = [1, 3, 10, 25, 50, 80];
+mkBtns('zooms', ZOOMS.map(z => [z, '×' + z]), k => setZoom(+k));
+function refreshZooms() { [...$('zooms').children].forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.k - zoom) < 0.05 * zoom)); }
 slider('eye', 'eyeV', v => { eyeH = v; camera.position.y = v; }, v => fmt(v, 2) + ' m');
 slider('hShip', 'hShipV', v => hShip0 = v * 1000, v => fmt(v, 1) + ' km');
 slider('hBooster', 'hBoosterV', v => hBooster0 = v * 1000, v => fmt(v, 1) + ' km');
@@ -718,6 +735,8 @@ addEventListener('keydown', (e) => {
   else if (k === 'm') $('side').style.display = $('side').style.display === 'none' ? '' : 'none';
   else if (k === 'h') $('tHud').click();
   else if (k === 't') $('tSx').click();
+  else if (k === 'z') setZoom(zoom * 1.5);
+  else if (k === 'x') setZoom(zoom / 1.5);
   else if (k === '+' || k === '=') setSpeed(SPEEDS[Math.min(SPEEDS.indexOf(timeScale) + 1, SPEEDS.length - 1)]);
   else if (k === '-') setSpeed(SPEEDS[Math.max(SPEEDS.indexOf(timeScale) - 1, 0)]);
 });
@@ -727,10 +746,10 @@ renderer.domElement.addEventListener('pointerdown', e => { drag = { x: e.clientX
 renderer.domElement.addEventListener('pointermove', e => {
   if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
   if (Math.abs(dx) + Math.abs(dy) > 1 && followMode !== 'off') setFollow('off');
-  lookYaw -= dx * 0.004; lookPitch = clamp(lookPitch - dy * 0.004, -1.5, 1.5);
+  const sens = 0.004 / zoom; lookYaw -= dx * sens; lookPitch = clamp(lookPitch - dy * sens, -1.5, 1.5);
 });
 renderer.domElement.addEventListener('pointerup', () => drag = null);
-renderer.domElement.addEventListener('wheel', e => { const v = clamp(camera.fov + e.deltaY * 0.03, 20, 100); $('fov').value = v; $('fov').oninput(); });
+renderer.domElement.addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom * Math.pow(1.0015, -e.deltaY)); }, { passive: false });
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 document.querySelectorAll('#start .modes button').forEach(b => b.onclick = () => {
   initAudio(); $('start').style.display = 'none'; mission = b.dataset.m; restart(false);
@@ -895,10 +914,10 @@ for (let i = 0; i < 2; i++) {
   const grip = renderer.xr.getControllerGrip(i); grip.add(ctrlFactory.createControllerModel(grip)); rig.add(grip);
   controllers.push(c);
 }
-renderer.xr.addEventListener('sessionstart', () => { initAudio(); $('start').style.display = 'none'; setView(viewIdx); infoPanel.visible = true; menuAnchorYaw = null; toggleVrMenu(true); });
+renderer.xr.addEventListener('sessionstart', () => { initAudio(); $('start').style.display = 'none'; setView(viewIdx); infoPanel.visible = true; telePanel.visible = true; menuAnchorYaw = null; toggleVrMenu(true); });
 renderer.xr.addEventListener('sessionend', () => { rig.rotation.y = 0; vrMenu.visible = false; setView(viewIdx); });
 // --- menú VR completo: siempre visible, acompaña al usuario (se queda adelante-abajo y sigue el giro del cuerpo)
-const MW = 1600, MH = 1020;
+const MW = 1600, MH = 1130;
 const menuCanvas = document.createElement('canvas'); menuCanvas.width = MW; menuCanvas.height = MH;
 const menuTex = new THREE.CanvasTexture(menuCanvas); menuTex.colorSpace = THREE.SRGBColorSpace;
 const MENU_W = 0.92;
@@ -930,6 +949,8 @@ function layoutMenu() {
     row(SPEEDS.map(sp => ({ label: '×' + String(sp).replace('.', ','), on: () => timeScale === sp, act: () => setSpeed(sp) })), 6, 50);
     sec('Seguir con la mirada (PC) / persecución');
     row(FOLLOWS.map(([k, l]) => ({ label: l, on: () => followMode === k, act: () => setFollow(k) })), 4, 50);
+    sec('Teleobjetivo (panel izquierdo)');
+    row([0, 5, 10, 25, 50, 80].map(z => ({ label: z ? '×' + z : 'Apagado', on: () => z ? telePanel.visible && Math.abs(teleZoom - z) < 0.5 : !telePanel.visible, act: () => { if (!z) telePanel.visible = false; else { telePanel.visible = true; $('tele').value = sliderOf(z); $('tele').oninput(); } } })), 6, 50);
   });
   col(R, W2, 88, (sec, row) => {
     sec('Hora del día');
@@ -1008,6 +1029,7 @@ function placeVrPanels(dt) {
     mesh.rotation.set(0, 0, 0); mesh.rotation.order = 'YXZ'; mesh.rotation.y = a; mesh.rotation.x = tilt;
   };
   put(infoPanel, 0, 0.85, -0.02, -0.12);
+  put(telePanel, 0.62, 0.8, 0.02, -0.05);
   put(vrMenu, 0, 0.72, -0.5, -0.7);
 }
 // --- panel de telemetría en VR
@@ -1050,6 +1072,41 @@ function pollGamepads(dt) {
     if (hov !== menuHover) { menuHover = hov; vrMenuDirty = true; }
     if (vrMenuDirty) drawMenu();
   }
+}
+
+// --- teleobjetivo en VR: una segunda cámara que sigue al vehículo con aumento y se ve en un panel
+const teleRT = new THREE.WebGLRenderTarget(720, 540, { samples: 2 });
+teleRT.texture.colorSpace = THREE.SRGBColorSpace;
+const teleCam = new THREE.PerspectiveCamera(7, 720 / 540, 1, 420000);
+const telePanel = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.36), new THREE.MeshBasicMaterial({ map: teleRT.texture, depthTest: false }));
+telePanel.renderOrder = 12; telePanel.visible = false; rig.add(telePanel);
+{ // marco y retícula
+  const c = document.createElement('canvas'); c.width = 720; c.height = 540; const g = c.getContext('2d');
+  g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 6; g.strokeRect(3, 3, 714, 534);
+  g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.5)'; for (const [x, y, dx, dy] of [[360, 250, 0, -30], [360, 290, 0, 30], [340, 270, -30, 0], [380, 270, 30, 0]]) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + dx, y + dy); g.stroke(); }
+  const ov = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.36), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+  ov.renderOrder = 13; ov.position.z = 0.001; telePanel.add(ov);
+  const lc = document.createElement('canvas'); lc.width = 512; lc.height = 64; telePanel.userData.label = lc;
+  const lt = new THREE.CanvasTexture(lc); const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.06), new THREE.MeshBasicMaterial({ map: lt, transparent: true, depthTest: false }));
+  lab.renderOrder = 13; lab.position.y = -0.215; telePanel.add(lab); telePanel.userData.labelTex = lt;
+}
+let teleFrame = 0, teleLabel = '';
+function renderTele() {
+  if (!telePanel.visible || !renderer.xr.isPresenting) return;
+  if ((teleFrame++ & 1) === 1) return;                       // a media frecuencia, para no cargar la Quest
+  const fv = focusVeh();
+  const tgt = fv === 'ship' ? new THREE.Vector3(S.x, S.y + 25, S.z) : new THREE.Vector3(booster.position.x, booster.position.y + 34, booster.position.z);
+  renderer.xr.getCamera().getWorldPosition(camW);
+  teleCam.position.copy(camW); teleCam.fov = BASE_FOV / teleZoom; teleCam.updateProjectionMatrix(); teleCam.lookAt(tgt);
+  const lbl = `${fv === 'ship' ? 'STARSHIP' : 'SUPER HEAVY'}  ${fmtZ(teleZoom)}  ${fmt(camW.distanceTo(tgt) / 1000, 1)} km`;
+  if (lbl !== teleLabel) { teleLabel = lbl; const g = telePanel.userData.label.getContext('2d'); g.clearRect(0, 0, 512, 64); g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, 0, 512, 64); g.fillStyle = '#fff'; g.font = '600 30px system-ui'; g.textAlign = 'center'; g.fillText(lbl, 256, 43); telePanel.userData.labelTex.needsUpdate = true; }
+  const sc = pMat.uniforms.uScale.value;
+  pMat.uniforms.uScale.value = 540 * 0.5 / Math.tan(teleCam.fov * DEG / 2);
+  const xr = renderer.xr.enabled; renderer.xr.enabled = false;
+  const vis = [vrMenu.visible, infoPanel.visible, telePanel.visible]; vrMenu.visible = infoPanel.visible = telePanel.visible = false;
+  renderer.setRenderTarget(teleRT); renderer.render(scene, teleCam); renderer.setRenderTarget(null);
+  [vrMenu.visible, infoPanel.visible, telePanel.visible] = vis;
+  renderer.xr.enabled = xr; pMat.uniforms.uScale.value = sc;
 }
 
 // ================================================================ CARGA DE MODELOS
@@ -1317,6 +1374,7 @@ function frame() {
     drawSpaceX();
     if (infoPanel.visible) panelTex.needsUpdate = true;
   }
+  renderTele();
   renderer.render(scene, camera);
 }
 function drawGraph() {
@@ -1428,5 +1486,5 @@ renderer.setAnimationLoop(frame);
 window.__dbg = {
   get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
-  step: (t) => stepSim(t), rig, camera, scene, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
+  step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
 };

@@ -795,7 +795,7 @@ water.rotation.x = -Math.PI / 2; water.position.y = -1.2;
       for (let i = 0; i <= NC; i++) {
         let x, sf = 0;
         if (i <= NX) { const t = i / NX; x = -400000 + (xc + 400000) * (1 - Math.pow(1 - t, 3)); }
-        else { const t = (i - NX) / NE; x = xc + 140000 * Math.pow(t, 2); sf = 1; }
+        else { const t = (i - NX) / NE; x = xc + 420000 * Math.pow(t, 2); sf = 1; }
         // la tierra lejana sube de a poco con la distancia: separa su profundidad de la del mar (si no, el mar la tapa a lo lejos)
         const d = Math.hypot(x - 450, z + 150), y = 0.3 + Math.max(0, d - 9000) * 0.0008;
         pos.push(x, y, z); uv.push((x + FR) / (2 * FR), (z + FR) / (2 * FR)); sea.push(sf);
@@ -1757,7 +1757,7 @@ function caption(title, text, kind = 's', t = simT, say = null) {
   vrCapsDirty = true;
   speak(say || title + '. ' + text);
 }
-let vrCapFade = 1;
+let vrCapFade = 1, frameN = 0;
 // ---- voz (texto a voz del navegador)
 let ttsOn = true, ttsVoice = null;
 const TTS = window.speechSynthesis || null;
@@ -2201,7 +2201,7 @@ function isWaterPx(c) { const [r, g, b] = c, lum = (r + g + b) / 3; return ((b -
 function sampleBest(x, z) { const [e, n] = worldToMap(x, z); for (const L of SAT.levels) { const c = samplePx(L, e, n); if (c) return c; } return null; }
 // uniforms compartidos por el terreno y la tierra lejana
 const satU = { uSat: { value: 0 }, uSatOrigin: { value: new THREE.Vector2() }, uSatRot: { value: 0 },
-  uL0: { value: null }, uL1: { value: null }, uL2: { value: null }, uL3: { value: null }, uB0: { value: new THREE.Vector4() }, uB1: { value: new THREE.Vector4() }, uB2: { value: new THREE.Vector4() }, uB3: { value: new THREE.Vector4() } };
+  uL0: { value: null }, uL1: { value: null }, uL2: { value: null }, uL3: { value: null }, uL4: { value: null }, uB0: { value: new THREE.Vector4() }, uB1: { value: new THREE.Vector4() }, uB2: { value: new THREE.Vector4() }, uB3: { value: new THREE.Vector4() }, uB4: { value: new THREE.Vector4() } };
 function patchSatMaterial(mat, extra = '', after = '', far = false) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, satU);
@@ -2209,7 +2209,7 @@ function patchSatMaterial(mat, extra = '', after = '', far = false) {
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSatW = (modelMatrix * vec4(transformed, 1.0)).xz;' + (far ? '\nvSea = aSea;' : ''));
     if (far) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSea; varying float vSea;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec2 vSatW; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2, uL3, uWMask; uniform vec4 uB0, uB1, uB2, uB3;${far ? ' varying float vSea;' : ''}
+varying vec2 vSatW; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2, uL3, uL4, uWMask; uniform vec4 uB0, uB1, uB2, uB3, uB4;${far ? ' varying float vSea;' : ''}
 float satW(vec2 uv){ vec2 d = min(uv, 1.0 - uv); return smoothstep(0.0, 0.08, min(d.x, d.y)); }
 vec2 satUV(vec2 en, vec4 B){ return vec2((en.x - B.x) / (B.y - B.x), (en.y - B.z) / (B.w - B.z)); }`)
       .replace('#include <map_fragment>', `${extra}
@@ -2217,10 +2217,11 @@ vec2 satUV(vec2 en, vec4 B){ return vec2((en.x - B.x) / (B.y - B.x), (en.y - B.z
 if (uSat > 0.5) {
   vec2 r = vSatW - uSatOrigin; float c = cos(uSatRot), s = sin(uSatRot);
   vec2 en = vec2(r.x * c - r.y * s, -(r.x * s + r.y * c));
-  vec2 u3 = satUV(en, uB3), u2 = satUV(en, uB2), u1 = satUV(en, uB1), u0 = satUV(en, uB0);
-  // fuera de la foto se mantiene la tierra procedural (antes se estiraba el borde de la imagen hasta el horizonte)
-  float w2 = satW(u3) * step(0.0, u3.x) * step(u3.x, 1.0) * step(0.0, u3.y) * step(u3.y, 1.0);
-  vec3 col = texture2D(uL3, clamp(u3, 0.0, 1.0)).rgb;
+  vec2 u4 = satUV(en, uB4), u3 = satUV(en, uB3), u2 = satUV(en, uB2), u1 = satUV(en, uB1), u0 = satUV(en, uB0);
+  // fuera de la foto se mantiene la tierra procedural; el nivel más amplio (≈840 km) llega al horizonte aun desde 25 km de altura
+  float w2 = satW(u4) * step(0.0, u4.x) * step(u4.x, 1.0) * step(0.0, u4.y) * step(u4.y, 1.0);
+  vec3 col = texture2D(uL4, clamp(u4, 0.0, 1.0)).rgb;
+  col = mix(col, texture2D(uL3, clamp(u3, 0.0, 1.0)).rgb, satW(u3));
   col = mix(col, texture2D(uL2, clamp(u2, 0.0, 1.0)).rgb, satW(u2));
   col = mix(col, texture2D(uL1, clamp(u1, 0.0, 1.0)).rgb, satW(u1));
   col = mix(col, texture2D(uL0, clamp(u0, 0.0, 1.0)).rgb, satW(u0));
@@ -2241,7 +2242,7 @@ if (farStrips[0]) patchSatMaterial(farStrips[0].material, 'if (abs(vSatW.x - 450
      bool wat = ((sc.b - sc.r) > 12.0 && (sc.g - sc.r) > -4.0) || (lum < 70.0 && sc.b >= sc.r - 2.0 && sc.b >= sc.g - 8.0);
      if (wat && w2 > 0.5) discard;
      if (vSea > 0.001) {   // mar adentro: solo tierra clara y extensa (islas), decidida sobre la foto suavizada para que el oleaje no deje puntitos
-       vec3 c3 = pow(max(texture2D(uL3, clamp(u3, 0.0, 1.0), 3.0).rgb, vec3(0.0)), vec3(1.0 / 2.2)) * 255.0; float l3 = (c3.r + c3.g + c3.b) / 3.0;
+       vec3 c3 = pow(max(mix(texture2D(uL4, clamp(u4, 0.0, 1.0), 1.0).rgb, texture2D(uL3, clamp(u3, 0.0, 1.0), 3.0).rgb, satW(u3)), vec3(0.0)), vec3(1.0 / 2.2)) * 255.0; float l3 = (c3.r + c3.g + c3.b) / 3.0;
        bool w3 = ((c3.b - c3.r) > 12.0 && (c3.g - c3.r) > -4.0) || l3 < 85.0;
        if (w2 < 0.5 || wat || w3) discard; } }`, true);
 function updateSatUniforms() {
@@ -2302,10 +2303,10 @@ function restoreProceduralTerrain() {
 async function setSatellite(on) {
   SAT.on = on;
   if (on && !SAT.ok && !SAT.loading) {
-    SAT.loading = true; let done = 0; const total = 100 + 64 + 36 + 36;
+    SAT.loading = true; let done = 0; const total = 100 + 64 + 36 + 36 + 36;
     const prog = () => { done++; if (done % 10 === 0 || done === total) toast(`Descargando foto satelital… ${Math.round(done / total * 100)} %`); };
     try {
-      SAT.levels = [await loadLevel(17, 10, prog), await loadLevel(15, 8, prog), await loadLevel(12, 6, prog), await loadLevel(10, 6, prog)];
+      SAT.levels = [await loadLevel(17, 10, prog), await loadLevel(15, 8, prog), await loadLevel(12, 6, prog), await loadLevel(10, 6, prog), await loadLevel(8, 6, prog)];
       SAT.ok = true; toast('Foto satelital lista');
     } catch (e) { SAT.on = false; toast('No se pudo bajar la foto satelital (' + e.message + '). Sigue el terreno procedural.'); }
     SAT.loading = false;
@@ -2605,10 +2606,33 @@ function placeObCam() {
   obCam.rotation.x += (Math.random() - 0.5) * vib; obCam.rotation.y += (Math.random() - 0.5) * vib; obCam.rotation.z += (Math.random() - 0.5) * vib;
   return `${k === 'ship' ? 'STARSHIP' : 'SUPER HEAVY'} · T+${fmt(simT, 0)} s`;
 }
+// las naves van en una capa propia (5): las ventanas pueden dibujar el paisaje con un plano cercano lejano
+// (sin parpadeo por falta de precisión) y después el vehículo encima, con un plano cercano chico
+const VEH_LAYER = 5;
+function tagVehicleLayers() {
+  for (const o of [ship, booster]) o.traverse(c => { if (c.isLight) c.layers.enable(VEH_LAYER); else c.layers.set(VEH_LAYER); });
+  scene.traverse(c => { if (c.isLight) c.layers.enable(VEH_LAYER); });
+}
+camera.layers.enable(VEH_LAYER); teleCam.layers.enable(VEH_LAYER); pipCam.layers.enable(VEH_LAYER);
+teleCam.near = 30; teleCam.updateProjectionMatrix();
+function camNear(cam, lo, hi) { const h = cam.position.y - Math.max(groundAt(cam.position.x, cam.position.z), -1.2); return clamp(h * 0.006, lo, hi); }
 function renderPipTo(w, h, cam = pipCam) {
   const sc = pMat.uniforms.uScale.value; pMat.uniforms.uScale.value = h * 0.5 / Math.tan(cam.fov * DEG / 2);
   _skyP.copy(sky.position); sky.position.copy(cam.position);
-  renderer.render(scene, cam);
+  const su = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;     // reutiliza las sombras del cuadro principal
+  if (cam === obCam) {
+    // 1) paisaje sin el vehículo, plano cercano según la altura  2) vehículo encima con plano cercano de 0,3 m
+    cam.near = camNear(cam, 0.5, 150); cam.far = 420000; cam.layers.set(0); cam.updateProjectionMatrix();
+    renderer.render(scene, cam);
+    const ac = renderer.autoClear; renderer.autoClear = false; renderer.clearDepth();
+    cam.near = 0.3; cam.far = 600; cam.layers.set(VEH_LAYER); cam.updateProjectionMatrix();
+    renderer.render(scene, cam);
+    renderer.autoClear = ac; cam.layers.set(0);
+  } else {
+    cam.near = camNear(cam, 0.5, 40); cam.updateProjectionMatrix();
+    renderer.render(scene, cam);
+  }
+  renderer.shadowMap.autoUpdate = su;
   sky.position.copy(_skyP); pMat.uniforms.uScale.value = sc;
 }
 function renderPip() {
@@ -2932,6 +2956,7 @@ function frame() {
     const nearWant = clamp(hag * 0.006, 0.25, 60);
     sky.position.copy(camW);                       // el cielo acompaña a la cámara (nunca se sale de la cúpula)
     if (Math.abs(nearWant - camera.near) / camera.near > 0.15) { camera.near = nearWant; camera.updateProjectionMatrix(); }
+    scene.fog.density = 0.000042 / (1 + Math.max(0, hag) / 3500);   // más alto, menos aire encima: se ve más lejos
   }
 
   // ---------------- sonido
@@ -3018,6 +3043,7 @@ function frame() {
     if (infoPanel.visible) panelTex.needsUpdate = true;
   }
   updateCaps();
+  if ((frameN = (frameN || 0) + 1) % 30 === 1) tagVehicleLayers();
   if (renderer.xr.isPresenting) { capPanel.visible = capsOn && capList.length > 0; if (vrCapsDirty && capPanel.visible) { vrCapsDirty = false; drawVrCaps(); } } else capPanel.visible = false;
   renderTele();
   renderPip();

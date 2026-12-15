@@ -268,7 +268,7 @@ water.rotation.x = -Math.PI / 2; water.position.y = -1.2;
       for (let i = 0; i <= NC; i++) {
         let x, sf = 0;
         if (i <= NX) { const t = i / NX; x = -400000 + (xc + 400000) * (1 - Math.pow(1 - t, 3)); }
-        else { const t = (i - NX) / NE; x = xc + 140000 * Math.pow(t, 2); sf = 1; }
+        else { const t = (i - NX) / NE; x = xc + 420000 * Math.pow(t, 2); sf = 1; }
         // la tierra lejana sube de a poco con la distancia: separa su profundidad de la del mar (si no, el mar la tapa a lo lejos)
         const d = Math.hypot(x - 450, z + 150), y = 0.3 + Math.max(0, d - 9000) * 0.0008;
         pos.push(x, y, z); uv.push((x + FR) / (2 * FR), (z + FR) / (2 * FR)); sea.push(sf);

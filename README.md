@@ -19,7 +19,8 @@ Misiones: **Nave**, **Booster** (regreso desde 7 km, quemado 13 → 5 → 3 moto
 - Más instalaciones de Starbase: Pad 2 (torre, OLM-B con zanja de llamas, tanques horizontales y diluvio) en su ubicación real, planta de separación de aire, vaporizadores y agua de diluvio del Pad 1, sitio de pruebas Massey's y sitio de producción (Mega Bay 1 y 2, High Bay, Mid Bay, Starfactory, Gigabay, Stargate, Rocket Garden y granja solar) en ubicaciones aproximadas.
 - Nube de condensación en cada extremo del vehículo al bajar de Mach 1 (1–2 s, latido aleatorio), solo con aire húmedo.
 - Estelas de condensación y nubes de choque según la humedad del aire: plenas bajo 2 km, decrecen hasta desaparecer a 8 km.
-- Vista por defecto: Prensa — Highway 4.
+- Vista por defecto: Prensa — Highway 4, con zoom automático suave (encuadra al vehículo y acerca/aleja al azar; se pausa 15 s si se usa el zoom a mano).
+- Segunda cámara de prensa a 4 km, girada 90° en sentido antihorario alrededor del sitio.
 - Portada de inicio con imagen propia (`assets/portada.jpg`).
 - Foto satelital hasta el horizonte (nivel z8, ≈840 km) y bruma que se aclara con la altura.
 - Ventanas sin parpadeo: el paisaje y el vehículo se dibujan en dos pasadas con planos cercanos distintos.

@@ -24,6 +24,8 @@ Misiones: **Nave**, **Booster** (regreso desde 7 km, quemado 13 → 5 → 3 moto
 - Portada de inicio con imagen propia (`assets/portada.jpg`).
 - Foto satelital hasta el horizonte (nivel z8, ≈840 km) y bruma que se aclara con la altura.
 - Ventanas sin parpadeo: el paisaje y el vehículo se dibujan en dos pasadas con planos cercanos distintos.
+- Texturas del casco: losetas hexagonales con juntas y variación de tono; acero con anillos soldados, costuras, remaches y pulido (también en el booster).
+- Seguimiento de cámara centrado en el vehículo real (acostado o vertical) y con anticipo, más firme con zoom.
 - Cámara onboard (O) debajo de la de persecución: montada al costado del vehículo mirando hacia la cola, con vibración según los motores.
 - Ventana de persecución (P): una cámara fija al vehículo en una esquina, también como panel en VR.
 - Terreno: foto satelital real (Esri World Imagery, se descarga al abrir; mar y lagunas se detectan de la foto, con ajuste de alineación en el menú) o procedural parecido a Boca Chica.

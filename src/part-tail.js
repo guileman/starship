@@ -1,27 +1,99 @@
 
 // ================================================================ VEHÍCULOS
-const shipMats = {
-  steel: new THREE.MeshStandardMaterial({ color: 0xe4e6ea, metalness: 0.6, roughness: 0.33, envMapIntensity: 1.2 }),
-  tile: new THREE.MeshStandardMaterial({ color: 0x2c2c30, metalness: 0.0, roughness: 0.82, map: (() => {
-    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
-    g.fillStyle = '#1b1b1d'; g.fillRect(0, 0, 256, 256);
-    g.strokeStyle = '#0b0b0c'; g.lineWidth = 3;
-    const r = 16, h = r * Math.sqrt(3);
-    for (let y = -1; y < 10; y++) for (let x = -1; x < 10; x++) {
-      const cx = x * r * 3 + (y % 2 ? r * 1.5 : 0), cy = y * h / 2;
-      g.beginPath(); for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; g.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a)); } g.closePath(); g.stroke();
+// ---------------------------------------------------------------- texturas del casco (proyección cilíndrica, repeticiones enteras: sin costura)
+const R_HULL = 4.5;
+function canvasTex(c, srgb) { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; }
+// losetas hexagonales: 7 pares de columnas por textura, 3 texturas por vuelta (hexágonos de ≈0,9 m), con juntas oscuras y variación de tono
+const TILE_TEX = (() => {
+  const W = 512, H = 512, N = 7, M = 12, r = W / (3 * N), hy = H / M;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const b = document.createElement('canvas'); b.width = W; b.height = H; const gb = b.getContext('2d');
+  const q = document.createElement('canvas'); q.width = W; q.height = H; const gq = q.getContext('2d');
+  g.fillStyle = '#070708'; g.fillRect(0, 0, W, H); gb.fillStyle = '#000'; gb.fillRect(0, 0, W, H); gq.fillStyle = '#e8e8e8'; gq.fillRect(0, 0, W, H);
+  const hex = (ctx, cx, cy, rr) => { ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; ctx.lineTo(cx + rr * Math.cos(a), cy + rr * Math.sin(a) * (hy / (r * Math.sqrt(3)))); } ctx.closePath(); };
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let y = -1; y <= 2 * M; y++) for (let x = -1; x <= N; x++) {
+    const cx = x * r * 3 + (y % 2 ? r * 1.5 : 0), cy = y * hy / 2;
+    const v = rnd(); let base = 26 + v * 12; if (v > 0.985) base = 62; else if (v < 0.03) base = 16;   // alguna loseta reemplazada o más quemada
+    for (const [dx, dy] of [[0, 0], [W, 0], [0, H], [W, H], [-W, 0], [0, -H]]) {
+      hex(g, cx + dx, cy + dy, r * 0.93); g.fillStyle = `rgb(${base},${base},${base + 2})`; g.fill();
+      hex(gb, cx + dx, cy + dy, r * 0.93); gb.fillStyle = '#fff'; gb.fill();
+      hex(gq, cx + dx, cy + dy, r * 0.9); gq.fillStyle = `rgb(${200 + v * 40},${200 + v * 40},${200 + v * 40})`; gq.fill();
     }
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
-  })() }),
+  }
+  // grano fino de la cerámica
+  const id = g.getImageData(0, 0, W, H), d = id.data; for (let i = 0; i < d.length; i += 4) { const n = (rnd() - 0.5) * 10; d[i] += n; d[i + 1] += n; d[i + 2] += n; } g.putImageData(id, 0, 0);
+  return { map: canvasTex(c, true), bump: canvasTex(b, false), rough: canvasTex(q, false), ru: 3, rv: M * r * Math.sqrt(3) / W * (2 * Math.PI * R_HULL / 3) / M };
+})();
+// acero inoxidable: anillos soldados de ≈1,8 m, costuras verticales alternadas, líneas de remaches y pulido vertical
+const STEEL_TEX = (() => {
+  const W = 512, H = 512, RINGS = 4, PANELS = 2;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const b = document.createElement('canvas'); b.width = W; b.height = H; const gb = b.getContext('2d');
+  const q = document.createElement('canvas'); q.width = W; q.height = H; const gq = q.getContext('2d');
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  g.fillStyle = '#d9dce0'; g.fillRect(0, 0, W, H); gb.fillStyle = '#808080'; gb.fillRect(0, 0, W, H); gq.fillStyle = '#5a5a5a'; gq.fillRect(0, 0, W, H);
+  const rh = H / RINGS;
+  for (let i = 0; i < RINGS; i++) for (let p = 0; p < PANELS + 1; p++) {               // tono levemente distinto por chapa
+    const off = (i % 2) * W / (2 * PANELS), x0 = p * W / PANELS - off, t = 205 + rnd() * 30;
+    for (const dx of [0, W]) { g.fillStyle = `rgb(${t},${t + 2},${t + 5})`; g.fillRect(x0 + dx - W / PANELS * (dx ? 1 : 0) * 0, i * rh, W / PANELS, rh); }
+  }
+  for (let i = 0; i < 900; i++) { const x = rnd() * W, a = 0.04 + rnd() * 0.06, l = 40 + rnd() * 200, y = rnd() * H;   // pulido vertical
+    g.fillStyle = rnd() < 0.5 ? `rgba(255,255,255,${a})` : `rgba(90,95,105,${a})`; g.fillRect(x, y, 1, l); g.fillRect(x, y - H, 1, l);
+    gq.fillStyle = `rgba(${rnd() < 0.5 ? 40 : 120},${0},${0},0)`; }
+  for (let i = 0; i < RINGS; i++) {
+    const y = i * rh;
+    // soldadura circunferencial: cordón con decoloración por calor
+    const gr = g.createLinearGradient(0, y - 7, 0, y + 7); gr.addColorStop(0, 'rgba(180,150,90,0)'); gr.addColorStop(0.35, 'rgba(170,135,80,.35)'); gr.addColorStop(0.5, 'rgba(70,70,78,.85)'); gr.addColorStop(0.65, 'rgba(110,120,170,.3)'); gr.addColorStop(1, 'rgba(120,130,170,0)');
+    g.fillStyle = gr; g.fillRect(0, y - 7, W, 14); if (i === 0) { g.save(); g.translate(0, H); g.fillRect(0, -7, W, 14); g.restore(); }
+    for (const yy of [y, y + H]) { gb.fillStyle = '#d0d0d0'; gb.fillRect(0, yy - 2.5, W, 5); gq.fillStyle = '#909090'; gq.fillRect(0, yy - 3, W, 6); }
+    // costuras verticales (alternadas entre anillos)
+    for (let p = 0; p < PANELS; p++) {
+      const x = ((p + (i % 2) * 0.5) / PANELS) * W;
+      for (const xx of [x, x - W, x + W]) { g.fillStyle = 'rgba(70,72,80,.75)'; g.fillRect(xx - 1.5, y, 3, rh); g.fillStyle = 'rgba(175,145,90,.25)'; g.fillRect(xx - 5, y, 10, rh);
+        gb.fillStyle = '#c8c8c8'; gb.fillRect(xx - 2, y, 4, rh); }
+      // remaches a ambos lados de la costura vertical
+      for (let k = 6; k < rh - 4; k += 11) for (const sx of [-7, 7]) for (const xx of [x, x - W, x + W]) {
+        g.fillStyle = 'rgba(60,62,70,.8)'; g.beginPath(); g.arc(xx + sx, y + k, 1.6, 0, 7); g.fill();
+        g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.arc(xx + sx - 0.5, y + k - 0.5, 0.7, 0, 7); g.fill();
+        gb.fillStyle = '#ffffff'; gb.beginPath(); gb.arc(xx + sx, y + k, 1.8, 0, 7); gb.fill(); }
+    }
+    // línea de remaches de un refuerzo interior a media altura del anillo
+    for (let x = 4; x < W; x += 10) { const yy = y + rh * 0.5;
+      g.fillStyle = 'rgba(70,72,80,.7)'; g.beginPath(); g.arc(x, yy, 1.4, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.arc(x - 0.4, yy - 0.4, 0.6, 0, 7); g.fill();
+      gb.fillStyle = '#f0f0f0'; gb.beginPath(); gb.arc(x, yy, 1.6, 0, 7); gb.fill(); }
+  }
+  return { map: canvasTex(c, true), bump: canvasTex(b, false), rough: canvasTex(q, false) };
+})();
+// UV cilíndricas para todos los mapas (color, relieve y rugosidad) — repeticiones enteras alrededor del casco
+function cylUV(mat, perTurn, vMeters) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+      vec2 cylUv = vec2(atan(position.z, position.x) * ${(perTurn / (2 * Math.PI)).toFixed(5)}, position.y / ${vMeters.toFixed(3)});
+      #ifdef USE_MAP
+        vMapUv = cylUv;
+      #endif
+      #ifdef USE_BUMPMAP
+        vBumpMapUv = cylUv;
+      #endif
+      #ifdef USE_ROUGHNESSMAP
+        vRoughnessMapUv = cylUv;
+      #endif`);
+  };
+  mat.needsUpdate = true;
+}
+const shipMats = {
+  steel: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.62, roughness: 0.34, envMapIntensity: 1.2, map: STEEL_TEX.map, bumpMap: STEEL_TEX.bump, bumpScale: 0.9, roughnessMap: STEEL_TEX.rough }),
+  tile: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.0, roughness: 0.85, map: TILE_TEX.map, bumpMap: TILE_TEX.bump, bumpScale: 1.2, roughnessMap: TILE_TEX.rough }),
   engine: new THREE.MeshStandardMaterial({ color: 0x3a3836, metalness: 0.75, roughness: 0.45 }),
-  boosterSteel: new THREE.MeshStandardMaterial({ color: 0xdadde2, metalness: 0.6, roughness: 0.36, envMapIntensity: 1.15 }),
+  boosterSteel: new THREE.MeshStandardMaterial({ color: 0xf2f3f5, metalness: 0.62, roughness: 0.36, envMapIntensity: 1.15, map: STEEL_TEX.map, bumpMap: STEEL_TEX.bump, bumpScale: 0.9, roughnessMap: STEEL_TEX.rough }),
   soot: new THREE.MeshStandardMaterial({ color: 0x2b2826, metalness: 0.3, roughness: 0.7 }),
 };
 // las losetas son una capa casi pegada al casco: sin este desplazamiento de profundidad se mezclan con el acero a distancia (manchas)
 shipMats.tile.polygonOffset = true; shipMats.tile.polygonOffsetFactor = -2; shipMats.tile.polygonOffsetUnits = -8;
-shipMats.tile.onBeforeCompile = (sh) => {
-  sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', 'vMapUv = vec2(atan(position.z, position.x) * 4.5 / 0.9, position.y / 0.9) * 0.18;');
-};
+cylUV(shipMats.tile, 3, 9.3);   // hexágonos de ≈0,9 m
+cylUV(shipMats.steel, 4, 7.3);          // 4 anillos de ≈1,83 m por textura, 8 chapas por vuelta
+cylUV(shipMats.boosterSteel, 4, 7.3);
 
 // ---------------------------------------------------------------- nave
 const ship = new THREE.Group(); scene.add(ship);           // origen = pie de las patas
@@ -662,7 +734,7 @@ function caption(title, text, kind = 's', t = simT, say = null) {
   vrCapsDirty = true;
   speak(say || title + '. ' + text);
 }
-let vrCapFade = 1, frameN = 0;
+let vrCapFade = 1, frameN = 0, mainHag = 0;
 // ---- voz (texto a voz del navegador)
 let ttsOn = true, ttsVoice = null;
 const TTS = window.speechSynthesis || null;
@@ -839,6 +911,8 @@ const VIEWS = [
 ];
 let viewIdx = 0, lookYaw = 0, lookPitch = 0, eyeH = 1.7;
 function chopTipWorld() { const tip = new THREE.Vector3(13, 2.35, 0.6); chop.a.updateWorldMatrix(true, false); return tip.applyMatrix4(chop.a.matrixWorld); }
+const _vc = new THREE.Vector3(), _vc2 = new THREE.Vector3();
+function vehCenter(k) { const o = k === 'ship' ? ship : booster; o.updateMatrixWorld(); return o.localToWorld(new THREE.Vector3(0, k === 'ship' ? SHIP_Y_OFF + 24 : 35, 0)); }
 function vehPos(k) { return k === 'ship' ? new THREE.Vector3(S.x, S.y + 25, S.z) : new THREE.Vector3(booster.position.x, booster.position.y + 34, booster.position.z); }
 function chaseTarget(k) { const p = vehPos(k); return new THREE.Vector3(p.x - 95, Math.max(p.y - 10, 5), p.z + 95); }
 function setView(i) {
@@ -996,7 +1070,7 @@ function updateAutoZoom(dtw) {
   if (!v.press || !autoZoomOn || renderer.xr.isPresenting || tWall < manualZoomUntil || !(hasShip() && shipStarted || B)) { azActive = false; return; }
   if (!azActive) { azActive = true; azLog = Math.log(zoom); azNext = 0; }
   if (tWall > azNext) { azRnd = Math.exp(Math.log(0.16) + Math.random() * Math.log(0.6 / 0.16)); azNext = tWall + 8 + Math.random() * 8; }
-  const k = focusVeh(), tgt = vehPos(k); camera.getWorldPosition(camW);
+  const k = focusVeh(), tgt = vehCenter(k); camera.getWorldPosition(camW);
   const d = camW.distanceTo(tgt), objH = k === 'ship' ? 50 : 71;
   const want = clamp(Math.tan(BASE_FOV / 2 * DEG) * 2 * d * azRnd / objH, 1, ZMAX);
   const dl = (Math.log(want) - azLog) * (1 - Math.exp(-dtw / 3));          // suave: constante de tiempo de 3 s
@@ -1863,13 +1937,17 @@ function frame() {
   if (!renderer.xr.isPresenting) {
     if (followMode !== 'off' && !drag && tWall > manualLookUntil) {
       camera.getWorldPosition(camW);
-      const tp = fv === 'ship' ? new THREE.Vector3(S.x, S.y + 22, S.z) : new THREE.Vector3(booster.position.x, booster.position.y + 30, booster.position.z);
+      // centro real del vehículo (sigue su actitud: acostado o vertical) y anticipo según su velocidad para que no quede atrasado
+      const st = fv === 'ship' ? S : B, kGain = clamp(4 * Math.sqrt(zoom), 4, 30);
+      const tp = vehCenter(fv);
+      if (st) tp.add(_vc2.set(st.vx || 0, st.vy || 0, st.vz || 0).multiplyScalar(1 / kGain));
       const tx = tp.x - camW.x, ty = tp.y - camW.y, tz = tp.z - camW.z;
       const yaw = Math.atan2(-tx, -tz), pit = Math.atan2(ty, Math.hypot(tx, tz));
       let dy = yaw - lookYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-      lookYaw += dy * Math.min(1, dtw * 4); lookPitch += (pit - lookPitch) * Math.min(1, dtw * 4);
+      const a = Math.min(1, dtw * kGain);
+      lookYaw += dy * a; lookPitch += (pit - lookPitch) * a;
     }
-    const sk = Math.min(audio.shake, 2) * 0.006;
+    const sk = Math.min(audio.shake, 2) * 0.006 / Math.sqrt(zoom);
     camera.rotation.set(lookPitch + (Math.random() - 0.5) * sk, lookYaw + (Math.random() - 0.5) * sk, (Math.random() - 0.5) * sk * 0.5);
     const sp = (keys['shift'] ? 15 : 3) * dtw;
     const f = (keys['w'] ? 1 : 0) - (keys['s'] ? 1 : 0), r = (keys['d'] ? 1 : 0) - (keys['a'] ? 1 : 0), u = (keys['e'] ? 1 : 0) - (keys['q'] ? 1 : 0);
@@ -1885,7 +1963,7 @@ function frame() {
   // plano cercano según la altura de la cámara: más precisión de profundidad cuando se mira desde lo alto
   {
     camera.getWorldPosition(camW);
-    const hag = camW.y - Math.max(groundAt(camW.x, camW.z), -1.2);
+    const hag = camW.y - Math.max(groundAt(camW.x, camW.z), -1.2); mainHag = hag;
     const nearWant = clamp(hag * 0.006, 0.25, 60);
     sky.position.copy(camW);                       // el cielo acompaña a la cámara (nunca se sale de la cúpula)
     if (Math.abs(nearWant - camera.near) / camera.near > 0.15) { camera.near = nearWant; camera.updateProjectionMatrix(); }
@@ -1980,7 +2058,22 @@ function frame() {
   if (renderer.xr.isPresenting) { capPanel.visible = capsOn && capList.length > 0; if (vrCapsDirty && capPanel.visible) { vrCapsDirty = false; drawVrCaps(); } } else capPanel.visible = false;
   renderTele();
   renderPip();
-  renderer.render(scene, camera);
+  if (!renderer.xr.isPresenting && mainHag > 400) {
+    // desde lo alto el plano cercano es grande (precisión de profundidad): el paisaje va primero y las naves encima,
+    // con su propio plano cercano, así no se recortan aunque estén cerca (persecución a gran altura)
+    camera.getWorldPosition(camW);
+    let dMin = Infinity, dMax = 0;
+    for (const o of [ship, booster]) if (o.visible) { const d = camW.distanceTo(o.position); dMin = Math.min(dMin, d); dMax = Math.max(dMax, d); }
+    const n0 = camera.near, f0 = camera.far;
+    camera.layers.set(0); renderer.render(scene, camera);
+    if (dMax > 0) {
+      const ac = renderer.autoClear; renderer.autoClear = false; renderer.clearDepth();
+      camera.layers.set(VEH_LAYER); camera.near = clamp(dMin - 150, 0.25, 1e5); camera.far = dMax + 300; camera.updateProjectionMatrix();
+      renderer.render(scene, camera);
+      renderer.autoClear = ac;
+    }
+    camera.layers.set(0); camera.layers.enable(VEH_LAYER); camera.near = n0; camera.far = f0; camera.updateProjectionMatrix();
+  } else renderer.render(scene, camera);
   if (!renderer.xr.isPresenting) renderPipDesktop();
 }
 function drawGraph() {

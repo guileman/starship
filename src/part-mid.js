@@ -209,7 +209,7 @@ function makeWaterNormal(size) {
 }
 // Mar del Golfo y lagunas (un solo plano de agua)
 const water = new THREE.Mesh(new THREE.PlaneGeometry(800000, 800000), new THREE.MeshStandardMaterial({
-  color: 0x316a78, roughness: 0.34, metalness: 0.0, envMapIntensity: 0.8, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, normalMap: makeWaterNormal(256), normalScale: new THREE.Vector2(0.35, 0.35)
+  color: 0x316a78, roughness: 0.34, metalness: 0.0, envMapIntensity: 0.8, polygonOffset: false, normalMap: makeWaterNormal(256), normalScale: new THREE.Vector2(0.35, 0.35)
 }));
 water.material.normalMap.colorSpace = THREE.NoColorSpace;
 water.material.normalMap.repeat.set(6000, 6000); water.material.normalMap.anisotropy = 4;
@@ -251,18 +251,23 @@ water.rotation.x = -Math.PI / 2; water.position.y = -1.2;
   const farMat = new THREE.MeshLambertMaterial({ map: farTex, color: new THREE.Color(0.78, 0.78, 0.78) });   // igual brillo que el terreno (que se multiplica por su textura de detalle)
   // tierra lejana: una sola malla que sigue la costa (filas en z, columnas en x hasta la costa); la grilla de detalle la tapa por dentro
   {
-    const NZ = 260, NX = 40, pos = [], uv = [], idx = [];
+    // columnas hasta la costa (tierra procedural) y más allá, mar adentro (aSea = 1): esa parte solo se ve con foto satelital, donde la foto muestra tierra (islas, South Padre)
+    const NZ = 260, NX = 40, NE = 16, NC = NX + NE, pos = [], uv = [], sea = [], idx = [];
     const zmap = u => Math.sign(u) * 400000 * Math.pow(Math.abs(u), 2.2);
     for (let j = 0; j <= NZ; j++) {
       const z = zmap(j / NZ * 2 - 1), xc = coastFar(z) + 40;
-      for (let i = 0; i <= NX; i++) {
-        const t = i / NX, x = -400000 + (xc + 400000) * (1 - Math.pow(1 - t, 3));
-        pos.push(x, 0.3, z); uv.push((x + FR) / (2 * FR), (z + FR) / (2 * FR));
+      for (let i = 0; i <= NC; i++) {
+        let x, sf = 0;
+        if (i <= NX) { const t = i / NX; x = -400000 + (xc + 400000) * (1 - Math.pow(1 - t, 3)); }
+        else { const t = (i - NX) / NE; x = xc + 140000 * Math.pow(t, 2); sf = 1; }
+        // la tierra lejana sube de a poco con la distancia: separa su profundidad de la del mar (si no, el mar la tapa a lo lejos)
+        const d = Math.hypot(x - 450, z + 150), y = 0.3 + Math.max(0, d - 9000) * 0.0008;
+        pos.push(x, y, z); uv.push((x + FR) / (2 * FR), (z + FR) / (2 * FR)); sea.push(sf);
       }
     }
-    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const a0 = j * (NX + 1) + i, b0 = a0 + 1, c0 = a0 + NX + 1, d0 = c0 + 1; idx.push(a0, c0, b0, b0, c0, d0); }
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NC; i++) { const a0 = j * (NC + 1) + i, b0 = a0 + 1, c0 = a0 + NC + 1, d0 = c0 + 1; idx.push(a0, c0, b0, b0, c0, d0); }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aSea', new THREE.Float32BufferAttribute(sea, 1)); g.setIndex(idx);
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, farMat); m.frustumCulled = false; scene.add(m); farStrips.push(m);
   }

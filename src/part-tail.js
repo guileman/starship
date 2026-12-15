@@ -846,14 +846,15 @@ function isWaterPx(c) { const [r, g, b] = c, lum = (r + g + b) / 3; return ((b -
 function sampleBest(x, z) { const [e, n] = worldToMap(x, z); for (const L of SAT.levels) { const c = samplePx(L, e, n); if (c) return c; } return null; }
 // uniforms compartidos por el terreno y la tierra lejana
 const satU = { uSat: { value: 0 }, uSatOrigin: { value: new THREE.Vector2() }, uSatRot: { value: 0 },
-  uL0: { value: null }, uL1: { value: null }, uL2: { value: null }, uB0: { value: new THREE.Vector4() }, uB1: { value: new THREE.Vector4() }, uB2: { value: new THREE.Vector4() } };
-function patchSatMaterial(mat, extra = '', after = '') {
+  uL0: { value: null }, uL1: { value: null }, uL2: { value: null }, uL3: { value: null }, uB0: { value: new THREE.Vector4() }, uB1: { value: new THREE.Vector4() }, uB2: { value: new THREE.Vector4() }, uB3: { value: new THREE.Vector4() } };
+function patchSatMaterial(mat, extra = '', after = '', far = false) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, satU);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSatW;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSatW = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSatW = (modelMatrix * vec4(transformed, 1.0)).xz;' + (far ? '\nvSea = aSea;' : ''));
+    if (far) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSea; varying float vSea;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec2 vSatW; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2; uniform vec4 uB0, uB1, uB2;
+varying vec2 vSatW; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2, uL3, uWMask; uniform vec4 uB0, uB1, uB2, uB3;${far ? ' varying float vSea;' : ''}
 float satW(vec2 uv){ vec2 d = min(uv, 1.0 - uv); return smoothstep(0.0, 0.08, min(d.x, d.y)); }
 vec2 satUV(vec2 en, vec4 B){ return vec2((en.x - B.x) / (B.y - B.x), (en.y - B.z) / (B.w - B.z)); }`)
       .replace('#include <map_fragment>', `${extra}
@@ -861,10 +862,11 @@ vec2 satUV(vec2 en, vec4 B){ return vec2((en.x - B.x) / (B.y - B.x), (en.y - B.z
 if (uSat > 0.5) {
   vec2 r = vSatW - uSatOrigin; float c = cos(uSatRot), s = sin(uSatRot);
   vec2 en = vec2(r.x * c - r.y * s, -(r.x * s + r.y * c));
-  vec2 u2 = satUV(en, uB2), u1 = satUV(en, uB1), u0 = satUV(en, uB0);
+  vec2 u3 = satUV(en, uB3), u2 = satUV(en, uB2), u1 = satUV(en, uB1), u0 = satUV(en, uB0);
   // fuera de la foto se mantiene la tierra procedural (antes se estiraba el borde de la imagen hasta el horizonte)
-  float w2 = satW(u2) * step(0.0, u2.x) * step(u2.x, 1.0) * step(0.0, u2.y) * step(u2.y, 1.0);
-  vec3 col = texture2D(uL2, clamp(u2, 0.0, 1.0)).rgb;
+  float w2 = satW(u3) * step(0.0, u3.x) * step(u3.x, 1.0) * step(0.0, u3.y) * step(u3.y, 1.0);
+  vec3 col = texture2D(uL3, clamp(u3, 0.0, 1.0)).rgb;
+  col = mix(col, texture2D(uL2, clamp(u2, 0.0, 1.0)).rgb, satW(u2));
   col = mix(col, texture2D(uL1, clamp(u1, 0.0, 1.0)).rgb, satW(u1));
   col = mix(col, texture2D(uL0, clamp(u0, 0.0, 1.0)).rgb, satW(u0));
   diffuseColor.rgb = mix(diffuseColor.rgb, col * 1.15, w2);
@@ -873,12 +875,20 @@ if (uSat > 0.5) {
   };
   mat.needsUpdate = true;
 }
-patchSatMaterial(terrain.material);
-if (farStrips[0]) patchSatMaterial(farStrips[0].material, 'if (abs(vSatW.x - 450.0) < 8900.0 && abs(vSatW.y + 150.0) < 8900.0) discard;',
+// con foto: donde la máscara dice agua, el terreno no se dibuja (queda solo el mar; sin peleas de profundidad con el plano de agua)
+satU.uWMask = { value: WMASK.tex };
+patchSatMaterial(terrain.material, `if (uSat > 0.5) { vec2 mq = vec2((vSatW.x - (${WMASK.X0}.0)) / ${WMASK.X1 - WMASK.X0}.0, (vSatW.y - (${WMASK.Z0}.0)) / ${WMASK.Z1 - WMASK.Z0}.0);
+  if (mq.x > 0.0 && mq.x < 1.0 && mq.y > 0.0 && mq.y < 1.0 && texture2D(uWMask, mq).r < 0.5) discard; }`);
+// la parte mar adentro de la tierra lejana no existe sin foto
+if (farStrips[0]) patchSatMaterial(farStrips[0].material, 'if (abs(vSatW.x - 450.0) < 8900.0 && abs(vSatW.y + 150.0) < 8900.0) discard;\nif (uSat < 0.5 && vSea > 0.001) discard;',
   // tierra lejana: donde la foto muestra agua, se descarta y se ve el mar de abajo
   `{ vec3 sc = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2)) * 255.0; float lum = (sc.r + sc.g + sc.b) / 3.0;
      bool wat = ((sc.b - sc.r) > 12.0 && (sc.g - sc.r) > -4.0) || (lum < 70.0 && sc.b >= sc.r - 2.0 && sc.b >= sc.g - 8.0);
-     if (wat && w2 > 0.5) discard; }`);
+     if (wat && w2 > 0.5) discard;
+     if (vSea > 0.001) {   // mar adentro: solo tierra clara y extensa (islas), decidida sobre la foto suavizada para que el oleaje no deje puntitos
+       vec3 c3 = pow(max(texture2D(uL3, clamp(u3, 0.0, 1.0), 3.0).rgb, vec3(0.0)), vec3(1.0 / 2.2)) * 255.0; float l3 = (c3.r + c3.g + c3.b) / 3.0;
+       bool w3 = ((c3.b - c3.r) > 12.0 && (c3.g - c3.r) > -4.0) || l3 < 85.0;
+       if (w2 < 0.5 || wat || w3) discard; } }`, true);
 function updateSatUniforms() {
   satU.uSat.value = SAT.on && SAT.ok ? 1 : 0;
   satU.uSatOrigin.value.set(SITE.x + SAT.offE, SITE.z - SAT.offN);
@@ -937,10 +947,10 @@ function restoreProceduralTerrain() {
 async function setSatellite(on) {
   SAT.on = on;
   if (on && !SAT.ok && !SAT.loading) {
-    SAT.loading = true; let done = 0; const total = 100 + 64 + 36;
+    SAT.loading = true; let done = 0; const total = 100 + 64 + 36 + 36;
     const prog = () => { done++; if (done % 10 === 0 || done === total) toast(`Descargando foto satelital… ${Math.round(done / total * 100)} %`); };
     try {
-      SAT.levels = [await loadLevel(17, 10, prog), await loadLevel(15, 8, prog), await loadLevel(12, 6, prog)];
+      SAT.levels = [await loadLevel(17, 10, prog), await loadLevel(15, 8, prog), await loadLevel(12, 6, prog), await loadLevel(10, 6, prog)];
       SAT.ok = true; toast('Foto satelital lista');
     } catch (e) { SAT.on = false; toast('No se pudo bajar la foto satelital (' + e.message + '). Sigue el terreno procedural.'); }
     SAT.loading = false;

@@ -919,7 +919,7 @@ $('tRadio').onclick = () => setRadio(!radioOn);
 $('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz. Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
 toggle('tCaps', v => { capsOn = v; if (!v) { if (TTS) TTS.cancel(); capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
 let sideOpen = false;
-function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('views').classList.toggle('shift', on); $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }
+function setSideOpen(on) { sideOpen = on; $('sideBody').style.display = on ? '' : 'none'; $('views').classList.toggle('shift', on); $('caps').classList.toggle('narrow', on); $('side').classList.toggle('closed', !on); $('sideHead').innerHTML = (on ? '▾' : '▸') + ' Menú <small>(M)</small>'; }
 $('sideHead').onclick = () => setSideOpen(!sideOpen); setSideOpen(false);
 const hudClosed = new Set(['log']); let hudOpen = false;
 function setHudOpen(on) { hudOpen = on; $('hudBody').style.display = on ? '' : 'none'; $('hudHead').innerHTML = (on ? '▾' : '▸') + ' Telemetría detallada <small>(H)</small>'; $('tHud').classList.toggle('on', on); $('tHud').textContent = on ? 'Telemetría detallada (cerrar)' : 'Telemetría detallada (abrir)'; hudT = 1; }
@@ -1413,7 +1413,8 @@ function renderPipDesktop() {
   const active = pipOn && $('start').style.display === 'none' && (hasShip() && shipStarted || B);
   { const sxH0 = $('sx').style.display === 'none' ? 0 : $('sx').getBoundingClientRect().height;   // la telemetría detallada no tapa la ventana de persecución
     const floor = active ? sxH0 + 10 + Math.round((innerWidth < 900 ? 220 : 340) * 9 / 16) + 10 : sxH0 + 10;
-    $('hud').style.maxHeight = Math.max(120, innerHeight - floor - 24) + 'px'; }
+    $('hud').style.maxHeight = Math.max(120, innerHeight - floor - 24) + 'px';
+    const mb = $('missionBar'); mb.style.bottom = Math.round(sxH0 + 8) + 'px'; mb.style.display = renderer.xr.isPresenting ? 'none' : ''; }
   if (!active) { pipEl.style.display = 'none'; return; }
   const W = innerWidth < 900 ? 220 : 340, H = Math.round(W * 9 / 16);
   const sxH = $('sx').getBoundingClientRect().height, bottom = Math.round(sxH + 10);

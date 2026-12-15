@@ -14,6 +14,7 @@ Misiones: **Nave**, **Booster** (regreso desde 7 km, quemado 13 → 5 → 3 moto
 - Los mensajes se leen en voz alta con estilo de radio (squelch, pitidos de transmisión y estática; voz del navegador en español; tecla V o botones en Sonido para desactivar).
 - Telemetría detallada (izquierda, H) y menú (derecha, M) como paneles colapsables, con secciones que se abren y cierran.
 - Título "Simulador de Starship VR" arriba al centro y selector de cámaras con íconos de línea fina flotando a la derecha (nombre al pasar el mouse, teclas 1–9 y 0).
+- Barra flotante de misión (Nave, Booster, Ambos, Reiniciar, Cerca del encendido) abajo al centro.
 - Ventana de persecución (P): una cámara fija al vehículo en una esquina, también como panel en VR.
 - Terreno: foto satelital real (Esri World Imagery, se descarga al abrir; mar y lagunas se detectan de la foto, con ajuste de alineación en el menú) o procedural parecido a Boca Chica.
 - Sonido fuerte con graves, saturación y paneo; estampido sónico doble del booster y de la nave que llega con el retardo real y sacude la cámara (vibración de los controles en VR).

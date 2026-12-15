@@ -46,6 +46,16 @@
   #VRButton { z-index: 5; bottom: auto !important; top: 12px; }
   input[type=file] { display: none; }
   #sx { position: fixed; left: 0; bottom: 0; width: 100%; max-width: 1600px; left: 50%; transform: translateX(-50%); pointer-events: none; }
+  #caps { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); width: min(560px, 46vw); display: flex; flex-direction: column; gap: 6px; pointer-events: none; z-index: 4; }
+  #caps .cap { background: rgba(8,10,14,.84); border-left: 4px solid var(--acc); border-radius: 8px; padding: 8px 12px; font-size: 13.5px; line-height: 1.4; color: #dfe5ec; transition: opacity .6s, transform .6s; }
+  #caps .cap.b { border-left-color: var(--acc2); } #caps .cap.snd { border-left-color: #f2d14b; }
+  #caps .cap b { display: block; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 2px; color: #fff; }
+  #caps .cap i { font-style: normal; color: #8a94a3; font-family: ui-monospace, monospace; font-size: 11.5px; margin-right: 6px; }
+  #pip { position: fixed; left: 12px; width: 340px; height: 191px; border: 1px solid rgba(255,255,255,.35); border-radius: 6px; box-shadow: 0 2px 12px rgba(0,0,0,.5); cursor: pointer; z-index: 3; display: none; }
+  #pip span { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(transparent, rgba(0,0,0,.7)); color: #fff; font: 600 11.5px system-ui; letter-spacing: .06em; padding: 10px 8px 5px; }
+  #pip b { position: absolute; top: 5px; left: 8px; color: #fff; font: 600 10.5px system-ui; letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 1px 3px #000; }
+  #pip b::first-letter { color: #ff4a3a; }
+  #pip em { position: absolute; top: 4px; right: 7px; font-style: normal; color: #fff; font-size: 15px; text-shadow: 0 1px 3px #000; }
   #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: var(--bg); padding: 8px 16px; border-radius: 9px; font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none; }
 </style>
 <script type="importmap">
@@ -71,6 +81,8 @@
 <div id="hud" style="display:none"><div id="hudTxt"></div><canvas id="graph" width="600" height="192"></canvas></div>
 <canvas id="sx" width="1600" height="240"></canvas>
 <div id="toast"></div>
+<div id="caps"></div>
+<div id="pip" title="Clic: cambiar de vehículo"><b id="pipT">● Persecución</b><span id="pipL"></span><em id="pipX" title="Cerrar (P)">×</em></div>
 <div id="satCredit" style="display:none;position:fixed;right:14px;bottom:6px;font-size:10.5px;color:#cfd6df;text-shadow:0 1px 2px #000">Imágenes © Esri, Maxar, Earthstar Geographics</div>
 <div id="side">
   <details open><summary>Misión</summary>
@@ -89,6 +101,7 @@
     <div class="g6" id="zooms"></div>
     <div class="note">Rueda del mouse o Z / X para acercar y alejar (hasta ×80, como un teleobjetivo de seguimiento).</div>
     <label class="sl">Teleobjetivo en VR <b id="teleV">×10</b></label><input type="range" id="tele" min="0" max="1000" value="526">
+    <div class="g2"><button id="tPip" class="on">Ventana de persecución (P)</button><button id="tCaps" class="on">Mensajes de eventos</button></div>
     <label class="sl">Altura de ojos <b id="eyeV">1,70 m</b></label><input type="range" id="eye" min="0.3" max="2.5" step="0.05" value="1.7">
   </details>
   <details><summary>Condiciones iniciales</summary>
@@ -137,7 +150,7 @@
   <details><summary>Modelo y ayuda</summary>
     <button onclick="document.getElementById('fileGlb').click()">📂 Cargar otro modelo de nave (.glb)</button>
     <input type="file" id="fileGlb" accept=".glb,.gltf">
-    <div class="note"><b>PC:</b> arrastrar = mirar · rueda o Z/X = zoom (hasta ×80) · WASD = caminar (Shift rápido) · Q/E = bajar/subir · 1–9, 0 = vistas · R = reiniciar · G = cerca del encendido · Espacio = pausa · F = seguir · +/− = tiempo · M = menú · H = telemetría detallada · T = telemetría SpaceX</div>
+    <div class="note"><b>PC:</b> arrastrar = mirar · rueda o Z/X = zoom (hasta ×80) · WASD = caminar (Shift rápido) · Q/E = bajar/subir · 1–9, 0 = vistas · R = reiniciar · G = cerca del encendido · Espacio = pausa · F = seguir · +/− = tiempo · M = menú · H = telemetría detallada · T = telemetría SpaceX · P = ventana de persecución</div>
     <div class="note"><b>Quest:</b> el menú completo queda siempre adelante-abajo y gira con tu cuerpo; se usa apuntando con el control y gatillo (X lo oculta/muestra) · gatillo der./izq. = vista siguiente/anterior · A = reiniciar · B = pausa · Y = cerca del encendido · stick izq. = caminar · stick der. = girar · click stick izq. = telemetría</div>
   </details>
 </div>
@@ -1436,9 +1449,10 @@ function updateVoice(v, thrSum, dist, srcPos, k = 1) {
   v.level = k * on * near;                                       // para vibración y sacudón
 }
 const pendingBooms = [];
-function playIgnition(v, src, k) {
+function playIgnition(v, src, k, what = 'Encendido') {
   camera.getWorldPosition(camW);
   const d = camW.distanceTo(src), delay = audio.delayOn ? d / 343 : 0;
+  soundCaption(what, d, delay);
   pendingBooms.push({ at: tWall + delay, amp: clamp(1800 / (d + 300), 0.4, 2.0) * k });
   if (!audio.ctx || !audio.on) return;
   const s = audio.ctx.createBufferSource(); s.buffer = audio.ignBuf;
@@ -1461,6 +1475,8 @@ function playBoom(src, label) {
   const delay = audio.delayOn ? d / 343 : 0;
   pendingBooms.push({ at: tWall + delay, amp: clamp(5000 / (d + 1500), 0.6, 2.2) });
   eventsLog.push([simT, `${label}: estampido sónico (llega en ${fmt(delay, 1)} s)`]);
+  if (label !== 'Prueba') { const e = EXPLAIN.boom; caption(label + ' · ' + e[0], e[1] + (delay > 0.4 ? ` Llegará a esta cámara en ${fmt(delay, 1)} s.` : ''), label === 'Booster' ? 'b' : 's'); }
+  soundCaption(label === 'Prueba' ? 'Estampido de prueba' : `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}`, d, delay);
   if (!audio.ctx) return;
   const s = audio.ctx.createBufferSource(); s.buffer = audio.boomBuf;
   const g = audio.ctx.createGain(); g.gain.value = audio.on ? 2.2 * clamp(5000 / (d + 1500), 0.6, 2.2) : 0;
@@ -1479,6 +1495,49 @@ let fxDust = true, fxVent = true;
 const eventsLog = [];
 const histS = [], histB = [];
 const CATCH_TARGET = () => ({ x: SITE.x, y: CHOP_Y + RAIL_TOP - PIN_UNDER, z: SITE.z });
+// explicación de cada evento (cartel en pantalla y en VR)
+const EXPLAIN = {
+  s_start: ['Nave · caída panza abajo', 'Cae acostada y con los motores apagados: el aire la frena y los 4 flaps la estabilizan, como un paracaidista.'],
+  s_check: ['Nave · chequeo de cardanes', 'Segundos antes del encendido, los Raptor se mueven sobre sus cardanes para probar los actuadores.'],
+  ign: ['Nave · encendido y giro', 'Encienden los 3 Raptor de nivel del mar. El empuje vectorizado y los flaps la giran de horizontal a vertical en pocos segundos.'],
+  flipEnd: ['Nave · fin del giro', 'Ya vertical, con la cola abajo: frena con los motores y corrige la trayectoria hacia el pad.'],
+  eng2: ['Nave · corte a 2 motores', 'Más liviana y lenta, le sobra empuje: se apaga un Raptor.'],
+  eng1: ['Nave · un solo motor', 'El último tramo se hace con un Raptor, con el empuje justo para bajar suave.'],
+  touchdown: ['Nave · aterrizaje', 'Las patas tocan el suelo y se cortan los motores. El venteo de gases sigue unos segundos.'],
+  b_check: ['Booster · chequeo de cardanes', 'Antes del quemado, los motores centrales se mueven sobre sus cardanes para probar los actuadores.'],
+  ign13: ['Booster · encendido de 13 motores', 'Empieza el quemado de aterrizaje con los 13 Raptor centrales para frenar la caída.'],
+  eng5: ['Booster · corte a 5 motores', 'Se apagan 8 de los 13: siguen 5, frenando y apuntando hacia la torre.'],
+  eng3: ['Booster · 3 motores centrales', 'Aproximación final: los 3 centrales, con cardán, llevan al booster entre los brazos de la torre.'],
+  catch: ['Booster · captura', 'Los chopsticks lo atrapan por sus pernos de apoyo y se apagan los motores.'],
+  b_olm: ['Booster · sobre la mesa', 'Los brazos bajan el booster y lo apoyan en la mesa de lanzamiento (OLM).'],
+  boom: ['Estampido sónico', 'Al bajar de Mach 1, la onda de choque que acompañaba al vehículo se desprende y viaja hasta el suelo como un trueno doble.'],
+};
+let capsOn = true;
+const capsEl = document.getElementById('caps'), capList = [], pendingCaps = [];
+function caption(title, text, kind = 's', t = simT) {
+  if (!capsOn) return;
+  const d = document.createElement('div'); d.className = 'cap ' + kind;
+  d.innerHTML = `<b><i>T+${fmt(t, 1)}</i>${title}</b>${text}`;
+  capsEl.appendChild(d); capList.push({ el: d, title, text, kind, t, born: tWall });
+  while (capList.length > 3) { const c = capList.shift(); c.el.remove(); }
+  vrCapsDirty = true;
+}
+function explain(key, kind, t) { const e = EXPLAIN[key]; if (e) caption(e[0], e[1], kind, t); }
+// el sonido llega a la cámara con el retardo de la distancia: aviso cuando efectivamente se escucha
+function soundCaption(what, d, delay) {
+  if (!audio.delayOn || delay < 0.4) return;
+  pendingCaps.push({ at: tWall + delay, title: '🔊 Llega el sonido', kind: 'snd',
+    text: `${what}: recorrió ${d >= 1000 ? fmt(d / 1000, 1) + ' km' : fmt(d) + ' m'} hasta «${VIEWS[viewIdx].name}» en ${fmt(delay, 1)} s (343 m/s). Lo viste antes de oírlo.` });
+}
+function updateCaps() {
+  for (let i = pendingCaps.length - 1; i >= 0; i--) if (tWall >= pendingCaps[i].at) { const c = pendingCaps.splice(i, 1)[0]; caption(c.title, c.text, c.kind); }
+  for (let i = capList.length - 1; i >= 0; i--) {
+    const c = capList[i], age = tWall - c.born, life = c.kind === 'snd' ? 7 : 9;
+    if (age > life) { c.el.remove(); capList.splice(i, 1); vrCapsDirty = true; }
+    else if (age > life - 0.8) c.el.style.opacity = 0;
+  }
+}
+let vrCapsDirty = false;
 const SHIP_EV = { ign: 'Nave: enciende los 3 Raptor de nivel del mar', eng2: 'Nave: quedan 2 motores', eng1: 'Nave: queda 1 motor', flipEnd: 'Nave: fin del giro', touchdown: 'Nave: aterrizaje' };
 const BOOST_EV = { ign13: 'Booster: encendido de 13 motores centrales', eng5: 'Booster: apaga 8, quedan 5 motores', eng3: 'Booster: quedan los 3 centrales', catch: 'Booster: ¡capturado!' };
 const hasShip = () => mission !== 'booster';
@@ -1486,13 +1545,13 @@ const hasBooster = () => mission !== 'ship';
 function restart(near) {
   ensureTune(); prevMachS = prevMachB = 0; prevEngS = prevEngB = 0;
   simT = 0; shipStarted = false; boomDone = false; shipBoomDone = !!near; pendingBooms.length = 0; eventsLog.length = 0; histS.length = histB.length = 0;
-  evS.n = 0; evB.n = 0;
+  evS.n = 0; evB.n = 0; pendingCaps.length = 0; capList.forEach(c => c.el.remove()); capList.length = 0; vrCapsDirty = true; chkS = chkB = false;
   S = SIM.create(hShip0);
   if (near && mission === 'ship') S = SIM.nearFlip({}, 2400, hShip0);
   B = hasBooster() ? BSIM.create(CATCH_TARGET(), hBooster0) : null;
   if (B && near) { BSIM.nearBurn(B, 2600, hBooster0); boomDone = true; }
   if (near) simT = B ? B.t : S.t;               // el reloj de la misión sigue al vehículo adelantado
-  if (mission === 'ship') shipStarted = true;
+  if (mission === 'ship') { shipStarted = true; if (!near) explain('s_start', 's'); }
   else if (mission === 'both' && simT >= shipDelay) { shipStarted = true; S = SIM.create(hShip0); while (S.t < simT - shipDelay) SIM.step(S, 1 / 60); }
   boosterSub = 0; ventB = 0; ventS = 0;
   clearParticles(); clearFire(); flS.bursts.length = flB.bursts.length = 0; scorch = 0; legExt = 0;
@@ -1670,6 +1729,8 @@ toggle('tDust', v => fxDust = v); toggle('tVent', v => fxVent = v);
 toggle('tLegs', v => showLegs = v);
 toggle('tShadows', v => { shadowsOn = v; sun.castShadow = v && TODS[todKey].el > 0; });
 toggle('tPeople', v => people.visible = v);
+$('tPip').onclick = () => setPip(!pipOn);
+toggle('tCaps', v => { capsOn = v; if (!v) { capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
 toggle('tHud', v => $('hud').style.display = v ? '' : 'none');
 toggle('tSound', v => audio.on = v);
 $('bBoom').onclick = () => { initAudio(); camera.getWorldPosition(camW); playBoom(camW.clone().add(new THREE.Vector3(600, 1500, -400)), 'Prueba'); }; toggle('tDelay', v => audio.delayOn = v);
@@ -1684,6 +1745,7 @@ addEventListener('keydown', (e) => {
   if (k >= '1' && k <= '9') setView(+k - 1); else if (k === '0') setView(9);
   else if (k === 'r') restart(false); else if (k === 'g') restart(true);
   else if (k === ' ') { setPause(!paused); e.preventDefault(); }
+  else if (k === 'p') setPip(!pipOn);
   else if (k === 'f') setFollow(followMode === 'off' ? 'auto' : 'off');
   else if (k === 'c') setView(VIEWS.findIndex(v => v.chase === focusVeh()));
   else if (k === 'm') $('side').style.display = $('side').style.display === 'none' ? '' : 'none';
@@ -1934,6 +1996,8 @@ function layoutMenu() {
     row(SPEEDS.map(sp => ({ label: '×' + String(sp).replace('.', ','), on: () => timeScale === sp, act: () => setSpeed(sp) })), 6, 50);
     sec('Seguir con la mirada (PC) / persecución');
     row(FOLLOWS.map(([k, l]) => ({ label: l, on: () => followMode === k, act: () => setFollow(k) })), 4, 50);
+    sec('Ventanas');
+    row([{ label: 'Persecución (derecha)', on: () => pipOn, act: () => setPip(!pipOn) }, { label: 'Mensajes de eventos', on: () => capsOn, act: () => $('tCaps').click() }], 2, 50);
     sec('Teleobjetivo (panel izquierdo)');
     row([0, 5, 10, 25, 50, 80].map(z => ({ label: z ? '×' + z : 'Apagado', on: () => z ? telePanel.visible && Math.abs(teleZoom - z) < 0.5 : !telePanel.visible, act: () => { if (!z) telePanel.visible = false; else { telePanel.visible = true; $('tele').value = sliderOf(z); $('tele').oninput(); } } })), 6, 50);
   });
@@ -2015,6 +2079,8 @@ function placeVrPanels(dt) {
   };
   put(infoPanel, 0, 0.85, -0.02, -0.12);
   put(telePanel, 0.62, 0.8, 0.02, -0.05);
+  put(pipPanel, -0.62, 0.8, 0.02, -0.05);
+  put(capPanel, 0, 0.85, 0.16, -0.05);
   put(vrMenu, 0, 0.72, -0.5, -0.7);
 }
 // --- panel de telemetría en VR
@@ -2094,9 +2160,94 @@ function renderTele() {
   renderer.xr.enabled = xr; pMat.uniforms.uScale.value = sc;
 }
 
+// ================================================================ VENTANA DE PERSECUCIÓN (cámara fija al vehículo)
+let pipOn = true, pipTarget = 'auto';
+const pipCam = new THREE.PerspectiveCamera(38, 16 / 9, 0.5, 420000);
+const pipEl = $('pip'), pipLab = $('pipL');
+const pipRT = new THREE.WebGLRenderTarget(640, 360, { samples: 2 }); pipRT.texture.colorSpace = THREE.SRGBColorSpace;
+const pipPanel = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.27), new THREE.MeshBasicMaterial({ map: pipRT.texture, depthTest: false }));
+pipPanel.renderOrder = 12; pipPanel.visible = false; rig.add(pipPanel);
+const pipLc = document.createElement('canvas'); pipLc.width = 512; pipLc.height = 56; const pipLt = new THREE.CanvasTexture(pipLc);
+{ const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.0525), new THREE.MeshBasicMaterial({ map: pipLt, transparent: true, depthTest: false })); lab.renderOrder = 13; lab.position.set(0, -0.162, 0.001); pipPanel.add(lab); }
+let pipLabel = '', pipFrame = 0;
+function pipVeh() {
+  const both = hasShip() && shipStarted && B;
+  if (pipTarget === 'ship' && hasShip() && shipStarted) return 'ship';
+  if (pipTarget === 'booster' && B) return 'booster';
+  return both ? focusVeh() : (B && !(hasShip() && shipStarted) ? 'booster' : 'ship');
+}
+function setPip(on) { pipOn = on; $('tPip').classList.toggle('on', on); vrMenuDirty = true; }
+pipEl.onclick = (e) => { if (e.target.id === 'pipX') { setPip(false); return; } pipTarget = pipVeh() === 'ship' ? 'booster' : 'ship'; };
+function placePipCam() {
+  const k = pipVeh();
+  // centro del vehículo y cámara fija detrás-arriba (no se retrasa: queda "atada" al objetivo)
+  const c = k === 'ship' ? _pv.set(S.x, S.y + 25, S.z) : _pv.set(booster.position.x, booster.position.y + 34, booster.position.z);
+  const dist = k === 'ship' ? 135 : 190;
+  pipCam.position.set(c.x - 0.62 * dist, c.y + 0.16 * dist, c.z + 0.77 * dist);
+  pipCam.position.y = Math.max(pipCam.position.y, groundAt(pipCam.position.x, pipCam.position.z) + 4);
+  pipCam.lookAt(c);
+  const sk = Math.min(audio.shake || 0, 2) * 0.003; pipCam.rotation.z += (Math.random() - 0.5) * sk;
+  const st = k === 'ship' ? S : B, v = Math.hypot(st.vx, st.vy, st.vz), h = k === 'ship' ? S.y : booster.position.y - groundAt(booster.position.x, booster.position.z);
+  return `${k === 'ship' ? 'STARSHIP' : 'SUPER HEAVY'} · ${fmt(v * 3.6)} km/h · ${h >= 1000 ? fmt(h / 1000, 1) + ' km' : fmt(h) + ' m'}`;
+}
+const _pv = new THREE.Vector3(), _skyP = new THREE.Vector3();
+function renderPipTo(w, h) {
+  const sc = pMat.uniforms.uScale.value; pMat.uniforms.uScale.value = h * 0.5 / Math.tan(pipCam.fov * DEG / 2);
+  _skyP.copy(sky.position); sky.position.copy(pipCam.position);
+  renderer.render(scene, pipCam);
+  sky.position.copy(_skyP); pMat.uniforms.uScale.value = sc;
+}
+function renderPip() {
+  const active = pipOn && $('start').style.display === 'none' && (hasShip() && shipStarted || B);
+  if (renderer.xr.isPresenting) {
+    pipEl.style.display = 'none'; pipPanel.visible = active;
+    if (!active || (pipFrame++ % 3) !== 1) return;          // a un tercio de la frecuencia (Quest)
+    const lbl = placePipCam(); pipCam.aspect = 16 / 9; pipCam.updateProjectionMatrix();
+    if (lbl !== pipLabel) { pipLabel = lbl; const g = pipLc.getContext('2d'); g.clearRect(0, 0, 512, 56); g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, 0, 512, 56); g.fillStyle = '#fff'; g.font = '600 22px system-ui'; g.textAlign = 'center'; g.fillText('PERSECUCIÓN · ' + lbl, 256, 36); pipLt.needsUpdate = true; }
+    const xr = renderer.xr.enabled; renderer.xr.enabled = false;
+    const vis = [vrMenu.visible, infoPanel.visible, telePanel.visible, pipPanel.visible, capPanel.visible];
+    vrMenu.visible = infoPanel.visible = telePanel.visible = pipPanel.visible = capPanel.visible = false;
+    renderer.setRenderTarget(pipRT); renderPipTo(640, 360); renderer.setRenderTarget(null);
+    [vrMenu.visible, infoPanel.visible, telePanel.visible, pipPanel.visible, capPanel.visible] = vis;
+    renderer.xr.enabled = xr; return;
+  }
+  pipPanel.visible = false;
+}
+function renderPipDesktop() {
+  const active = pipOn && $('start').style.display === 'none' && (hasShip() && shipStarted || B);
+  if (!active) { pipEl.style.display = 'none'; return; }
+  const W = innerWidth < 900 ? 220 : 340, H = Math.round(W * 9 / 16);
+  const sxH = $('sx').getBoundingClientRect().height, bottom = Math.round(sxH + 10);
+  pipEl.style.display = 'block'; pipEl.style.width = W + 'px'; pipEl.style.height = H + 'px'; pipEl.style.bottom = bottom + 'px';
+  const lbl = placePipCam(); if (lbl !== pipLabel) { pipLabel = lbl; pipLab.textContent = lbl; }
+  pipCam.aspect = W / H; pipCam.updateProjectionMatrix();
+  renderer.setScissorTest(true); renderer.setScissor(12, bottom, W, H); renderer.setViewport(12, bottom, W, H);
+  renderPipTo(W, H);
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
+}
+// mensajes de eventos en VR: cartel sobre la telemetría
+const capCv = document.createElement('canvas'); capCv.width = 1600; capCv.height = 330;
+const capTex = new THREE.CanvasTexture(capCv); capTex.colorSpace = THREE.SRGBColorSpace;
+const capPanel = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0 * 330 / 1600), new THREE.MeshBasicMaterial({ map: capTex, transparent: true, depthTest: false }));
+capPanel.renderOrder = 11; capPanel.visible = false; rig.add(capPanel);
+function drawVrCaps() {
+  const g = capCv.getContext('2d'); g.clearRect(0, 0, 1600, 330);
+  const list = capList.slice(-2); let y = 330;
+  const wrap = (txt, maxW) => { const words = txt.split(' '), lines = []; let l = ''; for (const w of words) { const t = l ? l + ' ' + w : w; if (g.measureText(t).width > maxW && l) { lines.push(l); l = w; } else l = t; } if (l) lines.push(l); return lines; };
+  for (let i = list.length - 1; i >= 0; i--) {
+    const c = list[i]; g.font = '30px system-ui'; const lines = wrap(c.text, 1480).slice(0, 3);
+    const h = 58 + lines.length * 38 + 14; y -= h + 8; if (y < 0) break;
+    g.fillStyle = 'rgba(8,10,14,.86)'; g.beginPath(); g.roundRect(0, y, 1600, h, 14); g.fill();
+    g.fillStyle = c.kind === 'b' ? '#4fb3ff' : c.kind === 'snd' ? '#f2d14b' : '#ff7a2f'; g.fillRect(0, y, 10, h);
+    g.fillStyle = '#fff'; g.font = '600 32px system-ui'; g.fillText(c.title.toUpperCase(), 34, y + 44);
+    g.fillStyle = '#dfe5ec'; g.font = '30px system-ui'; lines.forEach((ln, k) => g.fillText(ln, 34, y + 90 + k * 38));
+  }
+  capTex.needsUpdate = true;
+}
+
 // ================================================================ MOTORES VECTORIZABLES (gimbal)
 // Nave: los 3 Raptor de nivel del mar giran sobre su cardán; los de vacío son fijos. Booster: los 13 centrales giran, los 20 exteriores son fijos.
-const shipGim = [], boosterGim = [];
+const shipGim = [], boosterGim = []; let chkS = false, chkB = false;
 function setupEngines(root, kind) {
   root.traverse(o => {
     if (!o.isMesh) return;
@@ -2133,7 +2284,7 @@ function updateGimbals(dt) {
   let tp = 0, ts = 0, jit = 0;
   if (S.phase === 0 && shipStarted) {
     const t2 = (S.y - SIM_CFG.hIgn) / Math.max(-S.vy, 1);
-    if (t2 < 5) { jit = 3.5 * sstep(5, 3.5, t2); tp = 2.5 * Math.sin(t * 2.4) * sstep(5, 2, t2); }   // chequeo de cardanes antes del encendido
+    if (t2 < 5) { jit = 3.5 * sstep(5, 3.5, t2); tp = 2.5 * Math.sin(t * 2.4) * sstep(5, 2, t2); if (!chkS) { chkS = true; explain('s_check', 's'); } }   // chequeo de cardanes antes del encendido
   } else if (S.phase === 1) {
     const ft = S.flipT;
     tp = 13 * Math.sin(Math.PI * clamp(ft / 1.5, 0, 1)) - 9 * Math.sin(Math.PI * clamp((ft - 2.3) / 1.6, 0, 1));    // empuja la cola para iniciar el giro y luego lo frena
@@ -2144,7 +2295,7 @@ function updateGimbals(dt) {
   tp = 0; ts = 0; jit = 0;
   if (B && B.phase === 0) {
     const t2 = (B.y - B.ty - 1900) / Math.max(-B.vy, 1);
-    if (t2 < 5) { jit = 3 * sstep(5, 3, t2); }
+    if (t2 < 5) { jit = 3 * sstep(5, 3, t2); if (!chkB) { chkB = true; explain('b_check', 'b'); } }
   } else if (B && B.phase < 3) { tp = clamp((B.pErr || 0) * 1.3, -10, 10); ts = clamp((B.sErr || 0) * 1.3, -10, 10); jit = 1.5; }
   setGimbals(boosterGim, tp, ts, dt, t, jit);
 }
@@ -2162,7 +2313,7 @@ loader.parse(b64ToBuf(window.BOOSTER_ENG_B64), '', g => { setupEngines(g.scene, 
 
 // ================================================================ SIMULACIÓN
 function logEvents(st, map, already) {
-  while (st.events.length > already.n) { const [k, t] = st.events[already.n++]; if (map[k]) eventsLog.push([simT - (st.t - t), map[k]]); }
+  while (st.events.length > already.n) { const [k, t] = st.events[already.n++]; if (map[k]) { eventsLog.push([simT - (st.t - t), map[k]]); explain(k, map === BOOST_EV ? 'b' : 's', simT - (st.t - t)); } }
 }
 const evS = { n: 0 }, evB = { n: 0 };
 function stepSim(dt) {
@@ -2175,14 +2326,14 @@ function stepSim(dt) {
         if (boosterSub === 0 && B.catchT > 9) boosterSub = 1;
         if (boosterSub === 1) {
           chop.car.position.y = Math.max(CHOP_REST, chop.car.position.y - 0.6 * h);
-          if (chop.car.position.y <= CHOP_REST + 1e-3) { boosterSub = 2; eventsLog.push([simT, 'Booster: apoyado en la mesa OLM']); }
+          if (chop.car.position.y <= CHOP_REST + 1e-3) { boosterSub = 2; eventsLog.push([simT, 'Booster: apoyado en la mesa OLM']); explain('b_olm', 'b'); }
         }
       }
     }
     if (hasShip()) {
       const start = mission === 'both' ? shipDelay : 0;
       if (simT >= start || shipStarted) {
-        if (!shipStarted) { shipStarted = true; ship.visible = true; if (mission === 'both' && simT > 1) eventsLog.push([simT, 'Nave: inicia el descenso']); }
+        if (!shipStarted) { shipStarted = true; ship.visible = true; if (mission === 'both' && simT > 1) eventsLog.push([simT, 'Nave: inicia el descenso']); explain('s_start', 's'); }
         SIM.step(S, h);
       }
     }
@@ -2288,8 +2439,8 @@ function frame() {
   updateGimbals(dt);
   // ---------------- explosión de encendido (cuando los motores pasan de apagados a encendidos)
   if (dt > 0) {
-    if (ship.visible && S.nEng > 0 && prevEngS === 0) { playIgnition(audio.ship || {}, new THREE.Vector3(S.x, S.y + 2, S.z), 1.2); ignitionFlash(ship, NOZZLE_Y, 2.5, 90); ignFlashS = 1; }
-    if (B && B.nEng > 0 && prevEngB === 0) { playIgnition(audio.booster || {}, booster.position.clone(), 1.8); ignitionFlash(booster, 0, 4.2, 180); ignFlashB = 1; }
+    if (ship.visible && S.nEng > 0 && prevEngS === 0) { playIgnition(audio.ship || {}, new THREE.Vector3(S.x, S.y + 2, S.z), 1.2, 'Encendido de los Raptor de la nave'); ignitionFlash(ship, NOZZLE_Y, 2.5, 90); ignFlashS = 1; }
+    if (B && B.nEng > 0 && prevEngB === 0) { playIgnition(audio.booster || {}, booster.position.clone(), 1.8, 'Encendido de los 13 motores del booster'); ignitionFlash(booster, 0, 4.2, 180); ignFlashB = 1; }
     prevEngS = ship.visible ? S.nEng : 0; prevEngB = B ? B.nEng : 0;
     ignFlashS = Math.max(0, ignFlashS - dt * 2.5); ignFlashB = Math.max(0, ignFlashB - dt * 2.5);
   }
@@ -2424,8 +2575,12 @@ function frame() {
     drawSpaceX();
     if (infoPanel.visible) panelTex.needsUpdate = true;
   }
+  updateCaps();
+  if (renderer.xr.isPresenting) { capPanel.visible = capsOn && capList.length > 0; if (vrCapsDirty && capPanel.visible) { vrCapsDirty = false; drawVrCaps(); } } else capPanel.visible = false;
   renderTele();
+  renderPip();
   renderer.render(scene, camera);
+  if (!renderer.xr.isPresenting) renderPipDesktop();
 }
 function drawGraph() {
   const W = graph.width, H = graph.height; gctx.clearRect(0, 0, W, H);
@@ -2534,7 +2689,7 @@ restart(false);
 setView(0);
 renderer.setAnimationLoop(frame);
 window.__dbg = {
-  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, vrMenu,
+  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, caption, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
 };

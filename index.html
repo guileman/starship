@@ -47,7 +47,7 @@
   input[type=file] { display: none; }
   #sx { position: fixed; left: 0; bottom: 0; width: 100%; max-width: 1600px; left: 50%; transform: translateX(-50%); pointer-events: none; }
   #caps { position: fixed; left: 50%; top: 58px; transform: translateX(-50%); width: min(560px, 46vw); display: flex; flex-direction: column; gap: 6px; pointer-events: none; z-index: 4; }
-  #caps .cap { background: rgba(8,10,14,.84); border-left: 4px solid var(--acc); border-radius: 8px; padding: 8px 12px; font-size: 13.5px; line-height: 1.4; color: #dfe5ec; transition: opacity .6s, transform .6s; }
+  #caps .cap { background: rgba(8,10,14,.84); border-left: 4px solid var(--acc); border-radius: 8px; padding: 8px 12px; font-size: 13.5px; line-height: 1.4; color: #dfe5ec; transition: opacity .6s ease, transform .6s ease; }
   #caps .cap.b { border-left-color: var(--acc2); } #caps .cap.snd { border-left-color: #f2d14b; }
   #caps .cap b { display: block; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 2px; color: #fff; }
   #caps .cap i { font-style: normal; color: #8a94a3; font-family: ui-monospace, monospace; font-size: 11.5px; margin-right: 6px; }
@@ -1518,12 +1518,16 @@ let capsOn = true;
 const capsEl = document.getElementById('caps'), capList = [], pendingCaps = [];
 function caption(title, text, kind = 's', t = simT) {
   if (!capsOn) return;
-  const d = document.createElement('div'); d.className = 'cap ' + kind;
+  // queda uno solo: el anterior se desvanece cuando llega el nuevo
+  for (const c of capList) { const el = c.el; Object.assign(el.style, { position: 'absolute', left: '0', right: '0', top: '0' }); el.style.opacity = 0; el.style.transform = 'translateY(-8px)'; setTimeout(() => el.remove(), 700); }
+  capList.length = 0;
+  const d = document.createElement('div'); d.className = 'cap ' + kind; d.style.opacity = 0; d.style.transform = 'translateY(8px)';
   d.innerHTML = `<b><i>T+${fmt(t, 1)}</i>${title}</b>${text}`;
-  capsEl.appendChild(d); capList.push({ el: d, title, text, kind, t, born: tWall });
-  while (capList.length > 3) { const c = capList.shift(); c.el.remove(); }
-  vrCapsDirty = true;
+  capsEl.appendChild(d); requestAnimationFrame(() => requestAnimationFrame(() => { d.style.opacity = 1; d.style.transform = 'none'; }));
+  capList.push({ el: d, title, text, kind, t, born: tWall });
+  vrCapsDirty = true; vrCapFade = 0;
 }
+let vrCapFade = 1;
 function explain(key, kind, t) { const e = EXPLAIN[key]; if (e) caption(e[0], e[1], kind, t); }
 // el sonido llega a la cámara con el retardo de la distancia: aviso cuando efectivamente se escucha
 function soundCaption(what, d, delay) {
@@ -1533,11 +1537,7 @@ function soundCaption(what, d, delay) {
 }
 function updateCaps() {
   for (let i = pendingCaps.length - 1; i >= 0; i--) if (tWall >= pendingCaps[i].at) { const c = pendingCaps.splice(i, 1)[0]; caption(c.title, c.text, c.kind); }
-  for (let i = capList.length - 1; i >= 0; i--) {
-    const c = capList[i], age = tWall - c.born, life = c.kind === 'snd' ? 7 : 9;
-    if (age > life) { c.el.remove(); capList.splice(i, 1); vrCapsDirty = true; }
-    else if (age > life - 0.8) c.el.style.opacity = 0;
-  }
+  if (vrCapFade < 1) { vrCapFade = Math.min(1, vrCapFade + 0.05); capPanel.material.opacity = vrCapFade; }
 }
 let vrCapsDirty = false;
 const SHIP_EV = { ign: 'Nave: enciende los 3 Raptor de nivel del mar', eng2: 'Nave: quedan 2 motores', eng1: 'Nave: queda 1 motor', flipEnd: 'Nave: fin del giro', touchdown: 'Nave: aterrizaje' };
@@ -1759,11 +1759,11 @@ addEventListener('keydown', (e) => {
   else if (k === '-') setSpeed(SPEEDS[Math.max(SPEEDS.indexOf(timeScale) - 1, 0)]);
 });
 addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
-let drag = null;
+let drag = null, manualLookUntil = 0;
 renderer.domElement.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; renderer.domElement.setPointerCapture(e.pointerId); });
 renderer.domElement.addEventListener('pointermove', e => {
   if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
-  if (Math.abs(dx) + Math.abs(dy) > 1 && followMode !== 'off') setFollow('off');
+  if (Math.abs(dx) + Math.abs(dy) > 1) manualLookUntil = tWall + 4;   // mirar a mano pausa el seguimiento unos segundos, sin cambiar la opción
   const sens = 0.004 / zoom; lookYaw -= dx * sens; lookPitch = clamp(lookPitch - dy * sens, -1.5, 1.5);
 });
 renderer.domElement.addEventListener('pointerup', () => drag = null);
@@ -2230,11 +2230,11 @@ function renderPipDesktop() {
 // mensajes de eventos en VR: cartel sobre la telemetría
 const capCv = document.createElement('canvas'); capCv.width = 1600; capCv.height = 330;
 const capTex = new THREE.CanvasTexture(capCv); capTex.colorSpace = THREE.SRGBColorSpace;
-const capPanel = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0 * 330 / 1600), new THREE.MeshBasicMaterial({ map: capTex, transparent: true, depthTest: false }));
+const capPanel = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0 * 330 / 1600), new THREE.MeshBasicMaterial({ map: capTex, transparent: true, depthTest: false, opacity: 1 }));
 capPanel.renderOrder = 11; capPanel.visible = false; rig.add(capPanel);
 function drawVrCaps() {
   const g = capCv.getContext('2d'); g.clearRect(0, 0, 1600, 330);
-  const list = capList.slice(-2); let y = 330;
+  const list = capList.slice(-1); let y = 330;
   const wrap = (txt, maxW) => { const words = txt.split(' '), lines = []; let l = ''; for (const w of words) { const t = l ? l + ' ' + w : w; if (g.measureText(t).width > maxW && l) { lines.push(l); l = w; } else l = t; } if (l) lines.push(l); return lines; };
   for (let i = list.length - 1; i >= 0; i--) {
     const c = list[i]; g.font = '30px system-ui'; const lines = wrap(c.text, 1480).slice(0, 3);
@@ -2468,7 +2468,7 @@ function frame() {
   if (v.chop) rig.position.copy(chopTipWorld());
   const fv = focusVeh();
   if (!renderer.xr.isPresenting) {
-    if (followMode !== 'off') {
+    if (followMode !== 'off' && !drag && tWall > manualLookUntil) {
       camera.getWorldPosition(camW);
       const tp = fv === 'ship' ? new THREE.Vector3(S.x, S.y + 22, S.z) : new THREE.Vector3(booster.position.x, booster.position.y + 30, booster.position.z);
       const tx = tp.x - camW.x, ty = tp.y - camW.y, tz = tp.z - camW.z;

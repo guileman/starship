@@ -5,7 +5,10 @@ Simulador WebXR (Meta Quest / PC) del aterrizaje de Starship y la captura del Su
 Misiones: **Nave**, **Booster** (regreso desde 7 km, quemado 13 → 5 → 3 motores y captura con los chopsticks, luego el carro lo baja a la mesa) y **Ambos**.
 
 - La simulación arranca a 6 km, al final de la reentrada: la nave cae panza abajo a velocidad terminal, enciende 3 Raptor a 470 m, gira a vertical y aterriza con guiado (3 → 2 → 1 motor).
-- Vistas: bajo la plataforma, a la altura de una persona junto a la nave, borde del pad, pie de la torre, plataformas a 45 y 90 m, chopstick a 114 m, azotea a 146 m, debajo de la mesa OLM, médanos de la playa y cámara de persecución.
+- Arranque configurable hasta 30 km (nave) y 25 km (booster); el estampido sónico suena cuando el vehículo pasa de supersónico a subsónico.
+- Mapa hasta el horizonte con bruma, nubes (cúmulos y cirros), estelas de condensación en la caída y velo de condensación al cruzar nubes.
+- Telemetría estilo SpaceX (velocidad, altitud, motores encendidos, reloj T+ y minimapa).
+- Vistas: bajo la plataforma, a la altura de una persona junto a la nave, borde del pad, pie de la torre, plataformas a 45 y 90 m, chopstick a 114 m, azotea a 146 m, debajo de la mesa OLM, médanos de la playa, público en South Padre Island (8 km) y cámaras de persecución.
 - El sonido llega con el retardo real según la distancia (343 m/s).
 - Terreno: foto satelital real (Esri World Imagery, se descarga al abrir; mar y lagunas se detectan de la foto, con ajuste de alineación en el menú) o procedural parecido a Boca Chica.
 - Sonido fuerte con graves, saturación y paneo; estampido sónico doble del booster y de la nave que llega con el retardo real y sacude la cámara (vibración de los controles en VR).

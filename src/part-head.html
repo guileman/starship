@@ -17,7 +17,7 @@
   #hud .sep { border-top: 1px solid #2a313d; margin: 6px 0; }
   #hud .log { color: #b9c2cf; font-size: 11.5px; }
   #hud canvas { margin-top: 6px; width: 340px; height: 96px; border-radius: 6px; background: rgba(0,0,0,.25); }
-  #side { position: fixed; top: 12px; right: 12px; width: 290px; background: var(--bg); border-radius: 10px; padding: 6px 10px 10px; max-height: calc(100% - 24px); overflow-y: auto; scrollbar-width: thin; }
+  #side { position: fixed; top: 12px; right: 12px; width: 290px; background: var(--bg); border-radius: 10px; padding: 6px 10px 10px; max-height: calc(100% - 215px); overflow-y: auto; scrollbar-width: thin; }
   #side details { border-bottom: 1px solid var(--line); padding: 4px 0 6px; }
   #side details:last-child { border-bottom: 0; }
   #side summary { cursor: pointer; list-style: none; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); font-weight: 600; padding: 6px 2px; }
@@ -43,8 +43,9 @@
   #start .modes button small { display: block; font-weight: 400; color: #9aa4b2; margin-top: 4px; font-size: 12px; line-height: 1.35; }
   #start .modes button:hover { border-color: var(--acc); }
   #start .load { color: var(--dim); font-size: 12px; margin-top: 12px; }
-  #VRButton { z-index: 5; }
+  #VRButton { z-index: 5; bottom: auto !important; top: 12px; }
   input[type=file] { display: none; }
+  #sx { position: fixed; left: 0; bottom: 0; width: 100%; max-width: 1600px; left: 50%; transform: translateX(-50%); pointer-events: none; }
   #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: var(--bg); padding: 8px 16px; border-radius: 9px; font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none; }
 </style>
 <script type="importmap">
@@ -67,7 +68,8 @@
   <div class="load" id="loadmsg">Cargando modelos…</div>
 </div></div>
 
-<div id="hud"><div id="hudTxt"></div><canvas id="graph" width="600" height="192"></canvas></div>
+<div id="hud" style="display:none"><div id="hudTxt"></div><canvas id="graph" width="600" height="192"></canvas></div>
+<canvas id="sx" width="1600" height="240"></canvas>
 <div id="toast"></div>
 <div id="satCredit" style="display:none;position:fixed;right:14px;bottom:6px;font-size:10.5px;color:#cfd6df;text-shadow:0 1px 2px #000">Imágenes © Esri, Maxar, Earthstar Geographics</div>
 <div id="side">
@@ -87,9 +89,9 @@
     <label class="sl">Altura de ojos <b id="eyeV">1,70 m</b></label><input type="range" id="eye" min="0.3" max="2.5" step="0.05" value="1.7">
   </details>
   <details><summary>Condiciones iniciales</summary>
-    <label class="sl">Altura inicial de la nave <b id="hShipV">6,0 km</b></label><input type="range" id="hShip" min="3" max="9" step="0.5" value="6">
-    <label class="sl">Altura inicial del booster <b id="hBoosterV">7,0 km</b></label><input type="range" id="hBooster" min="4.5" max="10" step="0.5" value="7">
-    <label class="sl">Modo Ambos: la nave sale a los <b id="delayV">30 s</b></label><input type="range" id="delay" min="0" max="90" step="5" value="30">
+    <label class="sl">Altura inicial de la nave <b id="hShipV">25 km</b></label><input type="range" id="hShip" min="3" max="30" step="1" value="25">
+    <label class="sl">Altura inicial del booster <b id="hBoosterV">15 km</b></label><input type="range" id="hBooster" min="5" max="25" step="1" value="15">
+    <label class="sl">Modo Ambos: la nave sale a los <b id="delayV">0 s</b></label><input type="range" id="delay" min="0" max="120" step="5" value="0">
     <div class="note">Se aplica al reiniciar.</div>
   </details>
   <details><summary>Parámetros de las naves</summary>
@@ -107,6 +109,8 @@
     <label class="sl">Corrimiento este–oeste <b id="satEV">0 m</b></label><input type="range" id="satE" min="-300" max="300" step="5" value="0">
     <label class="sl">Corrimiento norte–sur <b id="satNV">0 m</b></label><input type="range" id="satN" min="-300" max="300" step="5" value="0">
     <label class="sl">Giro <b id="satRV">0°</b></label><input type="range" id="satR" min="-45" max="45" step="0.5" value="0">
+    <div class="note">Nubes:</div>
+    <div class="g3" id="cloudsSel"></div>
     <label class="sl">Viento <b id="windV">4 m/s</b></label><input type="range" id="wind" min="0" max="15" step="1" value="4">
     <label class="sl">Viene desde</label>
     <select id="windDir"><option value="0">Norte</option><option value="45">Noreste</option><option value="90" selected>Este (brisa del Golfo)</option><option value="135">Sudeste</option><option value="180">Sur</option><option value="225">Sudoeste</option><option value="270">Oeste</option><option value="315">Noroeste</option></select>
@@ -115,7 +119,8 @@
     <div class="g2">
       <button id="tDust" class="on">Polvo y vapor</button><button id="tVent" class="on">Venteo</button>
       <button id="tLegs" class="on">Patas de la nave</button><button id="tShadows" class="on">Sombras</button>
-      <button id="tPeople" class="on">Personas</button><button id="tHud" class="on">Telemetría</button>
+      <button id="tPeople" class="on">Personas</button><button id="tSx" class="on">Telemetría SpaceX</button>
+      <button id="tHud">Telemetría detallada</button>
     </div>
     <div class="note">Resolución:</div>
     <div class="g3" id="resos"></div>
@@ -129,7 +134,7 @@
   <details><summary>Modelo y ayuda</summary>
     <button onclick="document.getElementById('fileGlb').click()">📂 Cargar otro modelo de nave (.glb)</button>
     <input type="file" id="fileGlb" accept=".glb,.gltf">
-    <div class="note"><b>PC:</b> arrastrar = mirar · rueda = zoom · WASD = caminar (Shift rápido) · Q/E = bajar/subir · 1–9, 0 = vistas · R = reiniciar · G = cerca del encendido · Espacio = pausa · F = seguir · +/− = tiempo · M = menú · H = telemetría</div>
+    <div class="note"><b>PC:</b> arrastrar = mirar · rueda = zoom · WASD = caminar (Shift rápido) · Q/E = bajar/subir · 1–9, 0 = vistas · R = reiniciar · G = cerca del encendido · Espacio = pausa · F = seguir · +/− = tiempo · M = menú · H = telemetría detallada · T = telemetría SpaceX</div>
     <div class="note"><b>Quest:</b> el menú completo queda siempre adelante-abajo y gira con tu cuerpo; se usa apuntando con el control y gatillo (X lo oculta/muestra) · gatillo der./izq. = vista siguiente/anterior · A = reiniciar · B = pausa · Y = cerca del encendido · stick izq. = caminar · stick der. = girar · click stick izq. = telemetría</div>
   </details>
 </div>

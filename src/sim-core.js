@@ -1,6 +1,6 @@
 // ===== SIM-CORE (física del descenso de Starship) =====
 // Ejes: x = este, y = arriba, z = sur. Pad en el origen. Unidades SI.
-const SIM_AIM = { x: -145, v: 0 };
+const SIM_AIM = { x: -145, v: -19 };
 const SIM_CFG = { M: 115000, hIgn: 470 };   // parámetros editables desde el menú
 const SIM = (() => {
   const G = 9.81, TMAX = 2.3e6, TMIN = 0.40, ISP_G0 = 327 * 9.80665;
@@ -11,20 +11,21 @@ const SIM = (() => {
   const FLIP_T = 4.8;         // duración del giro [s]
   const rho = h => 1.225 * Math.exp(-Math.max(h, 0) / 8500);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
   const ss = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
   function create(h0 = 6000) {
     const k = Math.min(h0 / 6000, 1.4);
     return {
-      t: 0, phase: 0, x: SIM_AIM.x + (2000 - SIM_AIM.x) * k, y: h0, z: -120 * k, vx: -40, vy: -128, vz: 3,
+      t: 0, phase: 0, x: SIM_AIM.x + (2000 - SIM_AIM.x) * k, y: h0, z: -120 * k, vx: -40, vy: -Math.max(128, 0.95 * Math.sqrt(2 * SIM_CFG.M * G / (rho(h0) * 0.55 * D * L * 0.85))), vz: 3,
       pitch: 90, side: 0, nEng: 0, thr: 0, flipT: 0, landedT: 0,
       flap: 0, tdV: 0, ign: [0, 0, 0], maxQ: 0, events: []
     };
   }
   // Salta al tramo final de caída (≈ 20 s antes del giro)
   // Avanza la simulación completa hasta 2400 m (≈ 20 s antes del giro)
-  function nearFlip(S, hTarget = 2400) {
-    Object.assign(S, create());
+  function nearFlip(S, hTarget = 2400, h0 = 6000) {
+    Object.assign(S, create(h0));
     while (S.y > hTarget) step(S, 1 / 60);
     S.events.length = 0;
     return S;
@@ -56,7 +57,9 @@ const SIM = (() => {
       // punto de mira: el giro empuja hacia +x, así que se llega con velocidad hacia el pad
       const aim = SIM_AIM.x, vAim = SIM_AIM.v;
       const tgo = Math.max((h - H_IGN) / Math.max(-S.vy, 20), 3);
-      const vxDes = clamp((PAD.x + aim - S.x) / tgo, -70, 20) + (tgo < 8 ? vAim * (1 - tgo / 8) * 0 : 0);
+      // lejos: ir al punto de mira; en los últimos segundos: llegar con la velocidad lateral nominal (-19 m/s) para que el giro la anule
+      const vPos = clamp((PAD.x + aim - S.x) / tgo, -70, 20);
+      const vxDes = lerp(vAim, vPos, clamp((tgo - 4) / 10, 0, 1));
       const vzDes = clamp((PAD.z - S.z) / tgo, -30, 30);
       let ax = 0.6 * (vxDes - S.vx) - fx / M;
       let az = 0.6 * (vzDes - S.vz) - fz / M;
@@ -143,7 +146,7 @@ const SIM = (() => {
   // reajusta el punto de mira de la caída panza abajo cuando cambian masa o altura de encendido
   function autoTune(h0 = 6000) {
     let best = null;
-    const run = () => { const S = create(h0); while (S.phase < 3 && S.t < 300) step(S, 1 / 60); return Math.hypot(S.x, S.z) + 6 * S.tdV + (S.phase < 3 ? 1e4 : 0); };
+    const run = () => { const S = create(h0); while (S.phase < 3 && S.t < 900) step(S, 1 / 60); return Math.hypot(S.x, S.z) + 8 * S.tdV + (S.phase < 3 ? 1e4 : 0); };
     for (let x = -500; x <= 400; x += 20) { SIM_AIM.x = x; const e = run(); if (!best || e < best.e) best = { x, e }; }
     for (let x = best.x - 15; x <= best.x + 15; x += 5) { SIM_AIM.x = x; const e = run(); if (e < best.e) best = { x, e }; }
     SIM_AIM.x = best.x; return best;

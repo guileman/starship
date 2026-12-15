@@ -19,14 +19,14 @@ const BSIM = (() => {
   function create(target, h0 = 7000) {
     return {
       t: 0, phase: 0, tx: target.x, ty: target.y, tz: target.z,
-      x: target.x + BSIM_AIM.x + (1300 - BSIM_AIM.x) * Math.min(h0 / 7000, 1.3), y: h0, z: target.z - 120 * Math.min(h0 / 7000, 1.3), vx: -30, vy: -330, vz: 3,
+      x: target.x + BSIM_AIM.x + (1300 - BSIM_AIM.x) * Math.min(h0 / 7000, 1.3), y: h0, z: target.z - 120 * Math.min(h0 / 7000, 1.3), vx: -30, vy: -clamp(0.9 * Math.sqrt(2 * BSIM_CFG.M * G / (rho(h0) * 0.85 * A)), 330, 420), vz: 3,
       pitch: 0, side: 0, nEng: 0, thr: 0, catchT: 0, catchErr: 0, catchV: 0, events: [],
       ignited: false, finStir: 0
     };
   }
-  function nearBurn(S, hTarget = 2600) {
+  function nearBurn(S, hTarget = 2600, h0 = 7000) {
     const tgt = { x: S.tx, y: S.ty, z: S.tz };
-    Object.assign(S, create(tgt));
+    Object.assign(S, create(tgt, h0));
     while (S.y > hTarget) step(S, 1 / 60);
     S.events.length = 0;
     return S;
@@ -109,7 +109,7 @@ const BSIM = (() => {
   }
   function autoTune(target, h0 = 7000) {
     let best = null;
-    const run = () => { const S = create(target, h0); while (S.phase < 3 && S.t < 300) step(S, 1 / 60); return S.phase < 3 ? 1e4 : S.catchErr * 3 + S.catchV * 5; };
+    const run = () => { const S = create(target, h0); while (S.phase < 3 && S.t < 900) step(S, 1 / 60); return S.phase < 3 ? 1e4 : S.catchErr * 3 + S.catchV * 5; };
     for (let x = -300; x <= 700; x += 20) { BSIM_AIM.x = x; const e = run(); if (!best || e < best.e) best = { x, e }; }
     for (let x = best.x - 15; x <= best.x + 15; x += 5) { BSIM_AIM.x = x; const e = run(); if (e < best.e) best = { x, e }; }
     BSIM_AIM.x = best.x; return best;

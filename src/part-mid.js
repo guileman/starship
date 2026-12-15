@@ -25,7 +25,7 @@ renderer.xr.setFoveation?.(1);
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.25, 60000);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.25, 420000);
 const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
 camera.position.set(0, 1.7, 0);
 camera.rotation.order = 'YXZ';
@@ -60,7 +60,7 @@ function rebuildEnv() {
 }
 rebuildEnv();
 scene.environmentIntensity = 0.9;
-scene.fog = new THREE.FogExp2(0xb9c6d2, 0.000055);
+scene.fog = new THREE.FogExp2(0xb9c6d2, 0.000042);   // bruma: el horizonte se pierde a ~50 km
 
 const sun = new THREE.DirectionalLight(0xfff2e0, 3.2);
 sun.position.copy(sunDir).multiplyScalar(2000);
@@ -88,7 +88,7 @@ function siteMask(x, z) {
 function lagoonAmt(x, z) {
   const far = sstep(380, 650, Math.hypot(x + 40, z + 130));
   const n = fbm(x * 0.0016 + 7.3, z * 0.0016 - 2.1, 4) + (x < -1500 ? 0.12 : 0) + (z > 1400 ? 0.1 : 0);
-  return sstep(0.12, 0.26, n) * far;
+  return sstep(0.3, 0.42, n) * far;
 }
 function terrainH(x, z) {
   const d = coastX(z) - x;   // >0 tierra adentro
@@ -143,6 +143,15 @@ function makeNoiseTex(size, amp, seed = 0, base = 128) {
   return t;
 }
 let terrain, scrubMesh;
+// color de la tierra a gran escala (para la tierra lejana y el borde de la grilla): vegetación, salitrales y bañados
+function farColor(x, z, out) {
+  const v = fbm(x * 0.00035 + 3.1, z * 0.00035, 4), w = fbm(x * 0.0006 - 7.7, z * 0.0006 + 1.3, 4), sa = fbm(x * 0.0009 + 11, z * 0.0009 - 4, 3);
+  let r = 0.62, g = 0.59, b = 0.47;
+  const veg = sstep(-0.15, 0.35, v); r = lerp(r, 0.46, veg); g = lerp(g, 0.48, veg); b = lerp(b, 0.32, veg);
+  const salt = sstep(0.2, 0.45, sa) * (1 - veg); r = lerp(r, 0.8, salt * 0.6); g = lerp(g, 0.78, salt * 0.6); b = lerp(b, 0.7, salt * 0.6);
+  const wet = sstep(0.32, 0.42, w); r = lerp(r, 0.15, wet); g = lerp(g, 0.3, wet); b = lerp(b, 0.38, wet);
+  out[0] = r; out[1] = g; out[2] = b; return out;
+}
 const WMASK = {}, farStrips = [];
 {
   const N = 300, R = 9000, a = 0.14;
@@ -157,7 +166,7 @@ const WMASK = {}, farStrips = [];
     const edge = sstep(0.72, 0.985, Math.max(Math.abs(x - 450), Math.abs(z + 150)) / R) * sstep(300, 600, coastX(z) - x);
     h = lerp(h, 0.45, edge);
     terrainColor(x, z, h, tmp);
-    tmp[0] = lerp(tmp[0], 0.56, edge); tmp[1] = lerp(tmp[1], 0.54, edge); tmp[2] = lerp(tmp[2], 0.42, edge);
+    if (edge > 0) { const fc = farColor(x, z, [0, 0, 0]); tmp[0] = lerp(tmp[0], fc[0], edge); tmp[1] = lerp(tmp[1], fc[1], edge); tmp[2] = lerp(tmp[2], fc[2], edge); }
     pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z; col[k * 3] = tmp[0]; col[k * 3 + 1] = tmp[1]; col[k * 3 + 2] = tmp[2];
     uv[k * 2] = x / 6; uv[k * 2 + 1] = z / 6;
   }
@@ -191,11 +200,11 @@ function makeWaterNormal(size) {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 // Mar del Golfo y lagunas (un solo plano de agua)
-const water = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), new THREE.MeshStandardMaterial({
+const water = new THREE.Mesh(new THREE.PlaneGeometry(800000, 800000), new THREE.MeshStandardMaterial({
   color: 0x2a5560, roughness: 0.38, metalness: 0.0, envMapIntensity: 0.7, normalMap: makeWaterNormal(256), normalScale: new THREE.Vector2(0.35, 0.35)
 }));
 water.material.normalMap.colorSpace = THREE.NoColorSpace;
-water.material.normalMap.repeat.set(450, 450); water.material.normalMap.anisotropy = 4;
+water.material.normalMap.repeat.set(6000, 6000); water.material.normalMap.anisotropy = 4;
 water.rotation.x = -Math.PI / 2; water.position.y = -1.2;
 // Máscara de tierra: el agua no se dibuja donde el terreno está por encima del nivel del mar.
 // Evita que el océano "pinche" a través de la tierra por falta de precisión de profundidad vista desde lo alto.
@@ -221,16 +230,26 @@ water.rotation.x = -Math.PI / 2; water.position.y = -1.2;
   if (!inside && vWXZ.x < 1250.0) discard;`);
   };
   // tierra lejana fuera de la grilla del terreno (oeste, norte y sur), para que el horizonte sea continuo
-  const farMat = new THREE.MeshLambertMaterial({ color: new THREE.Color().setRGB(0.56, 0.54, 0.42), map: makeNoiseTex(256, 22, 7, 228) });
-  farMat.map.repeat.set(400, 400);
+  // textura única de 160 × 160 km con el mismo patrón que el borde de la grilla (colores en lineal → se guardan como sRGB)
+  const FR = 80000, FN = 1024;
+  const fcv = document.createElement('canvas'); fcv.width = fcv.height = FN; const fg = fcv.getContext('2d'), fim = fg.createImageData(FN, FN), fo = [0, 0, 0];
+  const toS = v => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+  for (let j = 0; j < FN; j++) for (let i = 0; i < FN; i++) {
+    farColor(-FR + (i + 0.5) / FN * 2 * FR, -FR + (j + 0.5) / FN * 2 * FR, fo);
+    const k = (j * FN + i) * 4; fim.data[k] = toS(fo[0]); fim.data[k + 1] = toS(fo[1]); fim.data[k + 2] = toS(fo[2]); fim.data[k + 3] = 255;
+  }
+  fg.putImageData(fim, 0, 0);
+  const farTex = new THREE.CanvasTexture(fcv); farTex.colorSpace = THREE.SRGBColorSpace; farTex.flipY = false; farTex.anisotropy = 4;
+  const farMat = new THREE.MeshLambertMaterial({ map: farTex, color: new THREE.Color(0.78, 0.78, 0.78) });   // igual brillo que el terreno (que se multiplica por su textura de detalle)
   const strip = (x0, x1, z0, z1) => {
     farStrips.push(null);
     const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0); g.rotateX(-Math.PI / 2); g.translate((x0 + x1) / 2, 0.45, (z0 + z1) / 2);
+    { const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + FR) / (2 * FR), (p.getZ(i) + FR) / (2 * FR)); }
     const m = new THREE.Mesh(g, farMat); m.receiveShadow = false; scene.add(m); farStrips[farStrips.length - 1] = m;
   };
-  strip(-40000, X0 + 2, -40000, 40000);          // oeste
-  strip(X0, 1250, -40000, Z0 + 2);               // norte
-  strip(X0, 1250, Z1 - 2, 40000);                // sur
+  strip(-400000, X0 + 2, -400000, 400000);       // oeste (hasta el horizonte)
+  strip(X0, 1250, -400000, Z0 + 2);              // norte
+  strip(X0, 1250, Z1 - 2, 400000);               // sur
 }
 scene.add(water);
 // Rompiente: franja de espuma sobre la costa

@@ -166,7 +166,7 @@ function makeSplash() {
 const shipSplash = makeSplash(), boosterSplash = makeSplash();
 
 // ---------------------------------------------------------------- partículas
-const PN = 4000;
+const PN = 7000;
 const pPos = new Float32Array(PN * 3), pVel = new Float32Array(PN * 3), pLife = new Float32Array(PN), pMax = new Float32Array(PN);
 const pSize = new Float32Array(PN), pS0 = new Float32Array(PN), pS1 = new Float32Array(PN), pAlpha = new Float32Array(PN), pCol = new Float32Array(PN * 3), pKind = new Uint8Array(PN);
 let pHead = 0;
@@ -303,6 +303,126 @@ function plumeSmoke(obj, plumes, thr, noz, dt) {
   }
 }
 
+// ---------------------------------------------------------------- nubes (cúmulos instanciados como billboards) y cirros
+const CLOUDS = { list: [], mesh: null, amount: 1, cirrus: null };
+const cloudTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  for (let i = 0; i < 22; i++) {
+    const x = 128 + (Math.random() - 0.5) * 120, y = 140 + (Math.random() - 0.5) * 70, r = 30 + Math.random() * 60;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  }
+  const t = new THREE.CanvasTexture(c); return t;
+})();
+const cloudMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: { uTex: { value: cloudTex }, uFog: { value: new THREE.Color() }, uFogD: { value: 0.00004 }, uLit: { value: new THREE.Color(1, 1, 1) }, uShade: { value: new THREE.Color(0.62, 0.66, 0.74) }, uSunY: { value: 0.5 } },
+  vertexShader: `attribute vec3 iC; attribute float iS; attribute float iK; varying vec2 vUv; varying float vD; varying float vK; varying float vY;
+    void main(){ vec3 r = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vec3 u = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+      vec3 wp = iC + (r * position.x + u * position.y) * iS; vec4 mv = viewMatrix * vec4(wp, 1.0); vD = -mv.z; vUv = uv; vK = iK; vY = position.y; gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform sampler2D uTex; uniform vec3 uFog, uLit, uShade; uniform float uFogD, uSunY; varying vec2 vUv; varying float vD; varying float vK; varying float vY;
+    void main(){ float a = texture2D(uTex, vUv).a; if (a < 0.01) discard;
+      vec3 c = mix(uShade, uLit, clamp(0.45 + vY * 0.9 + vK * 0.25, 0.0, 1.0));
+      float f = 1.0 - exp(-pow(uFogD * vD, 2.0)); c = mix(c, uFog, f);
+      a *= smoothstep(8.0, 120.0, vD) * (1.0 - f * 0.6);
+      gl_FragColor = vec4(c, a * 0.92);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`
+});
+function buildClouds(amount) {
+  CLOUDS.amount = amount;
+  if (CLOUDS.mesh) { scene.remove(CLOUDS.mesh); CLOUDS.mesh.geometry.dispose(); CLOUDS.mesh = null; }
+  CLOUDS.list = [];
+  const nClusters = [0, 70, 170][amount];
+  if (!nClusters) { if (CLOUDS.cirrus) CLOUDS.cirrus.visible = false; return; }
+  const C = [], S_ = [], K = [];
+  const addCluster = (cx, cy, cz, R) => {
+    CLOUDS.list.push({ x: cx, y: cy, z: cz, R, H: R * 0.45 });
+    const n = 6 + Math.floor(Math.random() * 9);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.28, rr = Math.sqrt(Math.random()) * R * 0.8;
+      C.push(cx + Math.cos(a) * rr, cy + (Math.random() - 0.3) * R * 0.35, cz + Math.sin(a) * rr);
+      S_.push(R * (0.7 + Math.random() * 0.6)); K.push(Math.random());
+    }
+  };
+  // algunas nubes atravesadas por las trayectorias (sobre el mar, al este)
+  for (const [x, y, z, R] of [[900, 1700, -80, 420], [1900, 3200, -150, 600], [600, 5200, -300, 700], [2300, 8500, -200, 900], [700, 1500, -330, 380], [1500, 4300, -420, 550]]) addCluster(x, y, z, R);
+  for (let i = 0; i < nClusters; i++) {
+    const a = Math.random() * 6.28, d = 1500 + Math.pow(Math.random(), 0.7) * 38000;
+    const kind = Math.random();
+    const y = kind < 0.6 ? 1200 + Math.random() * 1300 : kind < 0.88 ? 3500 + Math.random() * 2500 : 7000 + Math.random() * 2500;
+    addCluster(Math.cos(a) * d, y, -260 + Math.sin(a) * d, 300 + Math.random() * 800);
+  }
+  const base = new THREE.PlaneGeometry(1, 1);
+  const g = new THREE.InstancedBufferGeometry(); g.index = base.index; g.attributes.position = base.attributes.position; g.attributes.uv = base.attributes.uv;
+  g.setAttribute('iC', new THREE.InstancedBufferAttribute(new Float32Array(C), 3));
+  g.setAttribute('iS', new THREE.InstancedBufferAttribute(new Float32Array(S_), 1));
+  g.setAttribute('iK', new THREE.InstancedBufferAttribute(new Float32Array(K), 1));
+  g.instanceCount = S_.length;
+  const m = new THREE.Mesh(g, cloudMat); m.frustumCulled = false; m.renderOrder = -1; scene.add(m); CLOUDS.mesh = m;
+  if (!CLOUDS.cirrus) {
+    const c = document.createElement('canvas'); c.width = c.height = 512; const gg = c.getContext('2d');
+    for (let i = 0; i < 140; i++) { gg.strokeStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.08})`; gg.lineWidth = 4 + Math.random() * 18; gg.beginPath(); const x = Math.random() * 512, y = Math.random() * 512; gg.moveTo(x, y); gg.bezierCurveTo(x + 60, y - 20, x + 140, y + 25, x + 220 + Math.random() * 80, y + (Math.random() - 0.5) * 40); gg.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 10);
+    const ci = new THREE.Mesh(new THREE.PlaneGeometry(200000, 200000), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, opacity: 0.85, side: THREE.DoubleSide, fog: true }));
+    ci.rotation.x = -Math.PI / 2; ci.position.set(0, 10500, -260); ci.renderOrder = -2; scene.add(ci); CLOUDS.cirrus = ci;
+  }
+  CLOUDS.cirrus.visible = true;
+}
+function cloudDensityAt(p) {
+  let d = 0;
+  for (const c of CLOUDS.list) {
+    const dx = (p.x - c.x) / c.R, dy = (p.y - c.y) / c.H, dz = (p.z - c.z) / c.R, q = dx * dx + dy * dy + dz * dz;
+    if (q < 1) d = Math.max(d, 1 - q);
+  }
+  return d;
+}
+// ---------------------------------------------------------------- condensación: estelas cortas en la caída y vórtices al cruzar nubes
+const vapS = { next: 3, burst: 0, inCloud: 0 }, vapB = { next: 2, burst: 0, inCloud: 0 };
+const _p = new THREE.Vector3();
+function tipPointsShip() {
+  const pts = [];
+  for (const f of flaps) for (const yy of [-1.6, 1.6]) { _p.set(0, yy, f.sign * 4.1); f.piv.localToWorld(_p); pts.push(_p.clone()); }
+  _p.set(0, SHIP_Y_OFF + 49.5, 0); ship.localToWorld(_p); pts.push(_p.clone());
+  return pts;
+}
+const B_TIPS = [[4.9, 67, 5.3], [-4.9, 67, 5.3], [4.9, 67, -5.3], [-4.9, 67, -5.3], [0, 68, 0]];
+function tipPointsBooster() { return B_TIPS.map(([x, y, z]) => booster.localToWorld(_p.set(x, y, z)).clone()); }
+function updateVapor(st, obj, enginesOff, vel, getTips, bodyLen, dt) {
+  const spd = Math.hypot(vel[0], vel[1], vel[2]);
+  if (!obj.visible || spd < 60) { st.burst = 0; return; }
+  const cd = cloudDensityAt(obj.position.clone().add(_p.set(0, bodyLen * 0.5, 0)));
+  st.inCloud = cd;
+  // estelas repentinas y cortas en la caída con motores apagados
+  if (enginesOff) {
+    st.next -= dt;
+    if (st.next <= 0) { st.burst = 0.35 + Math.random() * 0.9; st.next = 2 + Math.random() * 5; }
+  }
+  st.burst = Math.max(0, st.burst - dt);
+  const k = Math.min(1, spd / 250);
+  const rateTip = (st.burst > 0 ? spd * 0.9 : 0) + cd * Math.max(420, spd * 1.4) * k;   // ~1 partícula por metro recorrido
+  if (rateTip <= 0) return;
+  const tips = getTips();
+  for (const t of tips) {
+    let n = Math.floor(rateTip * dt + Math.random());
+    while (n-- > 0) {
+      const back = Math.random() * dt;                                 // repartidos a lo largo del paso: estela continua
+      spawn(t.x - vel[0] * back, t.y - vel[1] * back, t.z - vel[2] * back, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3,
+        cd > 0.05 ? 1.2 + Math.random() : 0.5 + Math.random() * 0.6, cd > 0.05 ? 1.6 : 1.1, cd > 0.05 ? 5.5 : 3.2, 0.97, 0.98, 1.0, 1);
+    }
+  }
+  // al cruzar una nube: velo de condensación alrededor del cuerpo
+  if (cd > 0.05) {
+    let n = Math.floor(cd * 260 * k * dt + Math.random());
+    while (n-- > 0) {
+      const a = Math.random() * 6.28, y = Math.random() * bodyLen;
+      _p.set(Math.cos(a) * 5.2, y, Math.sin(a) * 5.2); obj.localToWorld(_p);
+      spawn(_p.x, _p.y, _p.z, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, 0.8 + Math.random() * 0.8, 2, 7, 0.96, 0.97, 1.0, 1);
+    }
+  }
+}
+
 // ---------------------------------------------------------------- sonido (retardo físico, estampido sónico)
 // Cadena por vehículo: ruido marrón (rugido) + sub-graves + crepitar → saturación → retardo (d/343) → aire → distancia → paneo → master
 const audio = { ctx: null, on: true, vol: 0.8, delayOn: true, shake: 0 };
@@ -390,7 +510,9 @@ function playBoom(src, label) {
 
 // ================================================================ ESTADO
 let mission = 'both', simT = 0, timeScale = 1, paused = false, followMode = 'auto';
-let hShip0 = 6000, hBooster0 = 7000, shipDelay = 30;
+let hShip0 = 25000, hBooster0 = 15000, shipDelay = 0, prevMachS = 0, prevMachB = 0, tuneKey = '';
+const machOf = (v, h) => v / Math.sqrt(1.4 * 287 * Math.max(288.15 - 0.0065 * Math.max(h, 0), 216.65));
+function ensureTune() { const k = `${hShip0}|${SIM_CFG.M}|${SIM_CFG.hIgn}|${hBooster0}|${BSIM_CFG.M}`; if (k !== tuneKey) { SIM.autoTune(hShip0); BSIM.autoTune(CATCH_TARGET(), hBooster0); tuneKey = k; } }
 let S = SIM.create(hShip0), B = null, boomDone = false, shipBoomDone = false, shipStarted = false;
 let flapTime = 0, legExt = 0, scorch = 0, ventS = 0, ventB = 0, boosterSub = 0; // 0 vuelo/captura, 1 bajando, 2 en la mesa
 let fxDust = true, fxVent = true;
@@ -402,12 +524,13 @@ const BOOST_EV = { ign13: 'Booster: encendido de 13 motores centrales', eng5: 'B
 const hasShip = () => mission !== 'booster';
 const hasBooster = () => mission !== 'ship';
 function restart(near) {
+  ensureTune(); prevMachS = prevMachB = 0;
   simT = 0; shipStarted = false; boomDone = false; shipBoomDone = !!near; pendingBooms.length = 0; eventsLog.length = 0; histS.length = histB.length = 0;
   evS.n = 0; evB.n = 0;
   S = SIM.create(hShip0);
-  if (near && mission === 'ship') S = SIM.nearFlip(SIM.create(hShip0));
+  if (near && mission === 'ship') S = SIM.nearFlip({}, 2400, hShip0);
   B = hasBooster() ? BSIM.create(CATCH_TARGET(), hBooster0) : null;
-  if (B && near) { BSIM.nearBurn(B); boomDone = true; }
+  if (B && near) { BSIM.nearBurn(B, 2600, hBooster0); boomDone = true; }
   if (near) simT = B ? B.t : S.t;               // el reloj de la misión sigue al vehículo adelantado
   if (mission === 'ship') shipStarted = true;
   else if (mission === 'both' && simT >= shipDelay) { shipStarted = true; S = SIM.create(hShip0); while (S.t < simT - shipDelay) SIM.step(S, 1 / 60); }
@@ -446,6 +569,7 @@ const VIEWS = [
   { name: 'Torre — chopstick (captura)', chop: true, look: [0, 75, SITE.z] },
   { name: 'Torre — azotea 146 m', pos: [TOWER_X + 2, TOWER_TOP, SITE.z + 6], look: [0, 0, -100] },
   { name: 'Médanos de la playa', pos: [1180, null, 160], look: [0, 60, -100], ground: true, beach: true },
+  { name: 'Público — South Padre Island (8 km)', pos: [-130, null, -8480], look: [0, 180, -260], ground: true },
   { name: 'Persecución — nave', chase: 'ship' },
   { name: 'Persecución — booster', chase: 'booster' },
 ];
@@ -507,6 +631,11 @@ function setTOD(k) {
   for (const l of siteLights) l.intensity = k === 'noche' ? 9000 : k === 'atardecer' || k === 'amanecer' ? 2500 : 0;
   rebuildEnv();
   aimShadow(sun.target.position.clone());
+  cloudMat.uniforms.uFog.value.setHex(T.fog);
+  const lit = new THREE.Color(T.col).multiplyScalar(k === 'noche' ? 0.1 : T.el < 10 ? 1.7 : 2.6);
+  cloudMat.uniforms.uLit.value.copy(lit); cloudMat.uniforms.uShade.value.copy(lit).multiply(new THREE.Color(0.55, 0.6, 0.7));
+  cloudMat.uniforms.uFog.value.copy(new THREE.Color(T.fog)).multiplyScalar(k === 'noche' ? 1 : 1.9);
+  if (CLOUDS.cirrus) CLOUDS.cirrus.material.color.copy(lit);
   refreshUI(); vrMenuDirty = true;
 }
 let windSpeed = 4, windFrom = 90;
@@ -538,7 +667,7 @@ mkBtns('views', VIEWS.map((v, i) => [i, `${i < 9 ? i + 1 : i === 9 ? 0 : '·'}  
 function refreshUI() {
   const on = (cid, pred) => [...$(cid).children].forEach(b => b.classList.toggle('on', pred(b.dataset.k)));
   on('missions', k => k === mission); on('speeds', k => +k === timeScale); on('follows', k => k === followMode);
-  on('tods', k => k === todKey); on('views', k => +k === viewIdx); on('resos', k => k === resoK);
+  on('tods', k => k === todKey); on('cloudsSel', k => +k === CLOUDS.amount); on('views', k => +k === viewIdx); on('resos', k => k === resoK);
   $('bPause').textContent = paused ? '▶ Seguir' : '⏸ Pausa'; $('bPause').classList.toggle('on', paused);
   $('bNear').textContent = mission === 'ship' ? '⏭ Cerca del giro' : '⏭ Cerca del encendido';
   $('tSatOn').classList.toggle('on', SAT.on && SAT.ok); $('tSatOff').classList.toggle('on', !(SAT.on && SAT.ok)); if (SAT.loading) $('tSatOn').textContent = 'Descargando…'; else $('tSatOn').textContent = 'Foto satelital';
@@ -561,7 +690,7 @@ const pSlider = (id, out, show, apply) => { const el = $(id); el.oninput = () =>
 let retuneTimer = 0;
 function retune() {
   clearTimeout(retuneTimer);
-  retuneTimer = setTimeout(() => { SIM.autoTune(hShip0); BSIM.autoTune(CATCH_TARGET(), hBooster0); restart(false); toast('Guiado recalculado con los nuevos parámetros'); }, 250);
+  retuneTimer = setTimeout(() => { restart(false); toast('Guiado recalculado con los nuevos parámetros'); }, 250);
 }
 pSlider('pShipM', 'pShipMV', v => v + ' t', v => SIM_CFG.M = v * 1000);
 pSlider('pShipH', 'pShipHV', v => v + ' m', v => SIM_CFG.hIgn = v);
@@ -590,6 +719,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'c') setView(VIEWS.findIndex(v => v.chase === focusVeh()));
   else if (k === 'm') $('side').style.display = $('side').style.display === 'none' ? '' : 'none';
   else if (k === 'h') $('tHud').click();
+  else if (k === 't') $('tSx').click();
   else if (k === '+' || k === '=') setSpeed(SPEEDS[Math.min(SPEEDS.indexOf(timeScale) + 1, SPEEDS.length - 1)]);
   else if (k === '-') setSpeed(SPEEDS[Math.max(SPEEDS.indexOf(timeScale) - 1, 0)]);
 });
@@ -725,7 +855,7 @@ async function setSatellite(on) {
     SAT.loading = true; let done = 0; const total = 100 + 64 + 36;
     const prog = () => { done++; if (done % 10 === 0 || done === total) toast(`Descargando foto satelital… ${Math.round(done / total * 100)} %`); };
     try {
-      SAT.levels = [await loadLevel(17, 10, prog), await loadLevel(15, 8, prog), await loadLevel(13, 6, prog)];
+      SAT.levels = [await loadLevel(17, 10, prog), await loadLevel(15, 8, prog), await loadLevel(12, 6, prog)];
       SAT.ok = true; toast('Foto satelital lista');
     } catch (e) { SAT.on = false; toast('No se pudo bajar la foto satelital (' + e.message + '). Sigue el terreno procedural.'); }
     SAT.loading = false;
@@ -769,7 +899,7 @@ for (let i = 0; i < 2; i++) {
 renderer.xr.addEventListener('sessionstart', () => { initAudio(); $('start').style.display = 'none'; setView(viewIdx); infoPanel.visible = true; menuAnchorYaw = null; toggleVrMenu(true); });
 renderer.xr.addEventListener('sessionend', () => { rig.rotation.y = 0; vrMenu.visible = false; setView(viewIdx); });
 // --- menú VR completo: siempre visible, acompaña al usuario (se queda adelante-abajo y sigue el giro del cuerpo)
-const MW = 1600, MH = 960;
+const MW = 1600, MH = 1020;
 const menuCanvas = document.createElement('canvas'); menuCanvas.width = MW; menuCanvas.height = MH;
 const menuTex = new THREE.CanvasTexture(menuCanvas); menuTex.colorSpace = THREE.SRGBColorSpace;
 const MENU_W = 0.92;
@@ -808,6 +938,7 @@ function layoutMenu() {
     sec('Escenario');
     row([{ label: 'Procedural', on: () => !(SAT.on && SAT.ok), act: () => setSatellite(false) }, { label: SAT.loading ? 'Descargando…' : 'Foto satelital', on: () => SAT.on && SAT.ok, act: () => setSatellite(true) },
       { label: `Viento ${windSpeed} m/s −`, act: () => nudge('wind', -1), small: true }, { label: 'Viento +', act: () => nudge('wind', 1) }], 4, 50);
+    row([['0', 'Sin nubes'], ['1', 'Pocas nubes'], ['2', 'Muchas nubes']].map(([k, l]) => ({ label: l, on: () => CLOUDS.amount === +k, act: () => buildClouds(+k), small: true })), 3, 46);
     sec('Efectos');
     row([{ label: 'Polvo/humo', on: () => fxDust, act: () => $('tDust').click() }, { label: 'Venteo', on: () => fxVent, act: () => $('tVent').click() },
       { label: 'Patas nave', on: () => showLegs, act: () => $('tLegs').click() }, { label: 'Sombras', on: () => shadowsOn, act: () => $('tShadows').click() },
@@ -877,13 +1008,13 @@ function placeVrPanels(dt) {
     mesh.position.set(head.x - Math.sin(a) * dist, head.y + dy, head.z - Math.cos(a) * dist);
     mesh.rotation.set(0, 0, 0); mesh.rotation.order = 'YXZ'; mesh.rotation.y = a; mesh.rotation.x = tilt;
   };
-  put(vrMenu, 0, 0.72, -0.42, -0.62);
-  put(infoPanel, -0.95, 0.7, -0.18, -0.25);
+  put(infoPanel, 0, 0.85, -0.02, -0.12);
+  put(vrMenu, 0, 0.72, -0.5, -0.7);
 }
 // --- panel de telemetría en VR
-const panelCanvas = document.createElement('canvas'); panelCanvas.width = 680; panelCanvas.height = 900;
+const panelCanvas = document.getElementById('sx');   // la misma telemetría estilo SpaceX
 const panelTex = new THREE.CanvasTexture(panelCanvas); panelTex.colorSpace = THREE.SRGBColorSpace;
-const infoPanel = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46 * 900 / 680), new THREE.MeshBasicMaterial({ map: panelTex, transparent: true, depthTest: false }));
+const infoPanel = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0 * 240 / 1600), new THREE.MeshBasicMaterial({ map: panelTex, transparent: true, depthTest: false }));
 infoPanel.renderOrder = 10; infoPanel.visible = false; rig.add(infoPanel);
 const prevBtn = {};
 function pollGamepads(dt) {
@@ -920,20 +1051,6 @@ function pollGamepads(dt) {
     if (hov !== menuHover) { menuHover = hov; vrMenuDirty = true; }
     if (vrMenuDirty) drawMenu();
   }
-}
-function drawPanel(lines) {
-  const g = panelCanvas.getContext('2d'), W = panelCanvas.width, H = panelCanvas.height;
-  g.clearRect(0, 0, W, H);
-  g.fillStyle = 'rgba(10,12,16,.86)'; g.beginPath(); g.roundRect(0, 0, W, H, 24); g.fill();
-  let y = 44;
-  for (const l of lines) {
-    if (y > H - 50) break;
-    if (l.head) { y += 6; g.fillStyle = l.color; g.font = '600 27px system-ui'; g.fillText(l.head, 20, y); y += 34; continue; }
-    g.font = '22px ui-monospace, monospace'; g.fillStyle = '#8a94a3'; g.fillText(l[0], 20, y);
-    g.fillStyle = '#e8ecf1'; g.textAlign = 'right'; g.fillText(l[1], W - 20, y); g.textAlign = 'left'; y += 28;
-  }
-  g.fillStyle = '#8a94a3'; g.font = '20px system-ui'; g.fillText(`Vista: ${VIEWS[viewIdx].name}`, 20, H - 18);
-  panelTex.needsUpdate = true;
 }
 
 // ================================================================ CARGA DE MODELOS
@@ -1051,7 +1168,8 @@ function frame() {
       }
     }
     // estampido sónico: se emite en la caída supersónica y llega con el retardo real
-    if (!boomDone && B.phase === 0 && B.t > 1.5 && Math.hypot(B.vx, B.vy) > 300) { boomDone = true; playBoom(booster.position.clone(), 'Booster'); }
+    // estampido sónico: se produce cuando el vehículo pasa de supersónico a subsónico, y llega con el retardo real
+    if (B.phase < 3) { const m = machOf(Math.hypot(B.vx, B.vy, B.vz), B.y); if (!boomDone && prevMachB >= 1 && m < 1) { boomDone = true; playBoom(booster.position.clone(), 'Booster'); } prevMachB = m; }
   }
   // 13 = centrales + anillo intermedio; 5 = 3 centrales + 2 opuestos del anillo; 3 = centrales
   const bOn = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
@@ -1080,6 +1198,8 @@ function frame() {
       plumeSmoke(booster, boosterPlumes, thrB, 0.05, dt);
     }
     updateFire(dt);
+    updateVapor(vapS, ship, S.nEng === 0 && S.phase < 3 && shipStarted, [S.vx, S.vy, S.vz], tipPointsShip, 52, dt);
+    if (B && B.phase < 3) updateVapor(vapB, booster, B.nEng === 0, [B.vx, B.vy, B.vz], tipPointsBooster, 68, dt);
   }
   if (dt > 0) updateParticles(dt);
 
@@ -1113,7 +1233,8 @@ function frame() {
   {
     camera.getWorldPosition(camW);
     const hag = camW.y - Math.max(groundAt(camW.x, camW.z), -1.2);
-    const nearWant = clamp(hag * 0.006, 0.25, 6);
+    const nearWant = clamp(hag * 0.006, 0.25, 60);
+    sky.position.copy(camW);                       // el cielo acompaña a la cámara (nunca se sale de la cúpula)
     if (Math.abs(nearWant - camera.near) / camera.near > 0.15) { camera.near = nearWant; camera.updateProjectionMatrix(); }
   }
 
@@ -1125,7 +1246,7 @@ function frame() {
   updateVoice(audio.ship, thrS, dShip, shipSrc, 1.5);
   updateVoice(audio.booster, thrB, dBoost, booster.position, 2.3);
   // estampido de la reentrada de la nave (se genera arriba y llega con retardo)
-  if (!shipBoomDone && shipStarted && hasShip() && S.t > 0.4 && hShip0 >= 4000) { shipBoomDone = true; playBoom(shipSrc, 'Nave'); }
+  if (shipStarted && hasShip() && S.phase < 3) { const m = machOf(Math.hypot(S.vx, S.vy, S.vz), S.y); if (!shipBoomDone && prevMachS >= 1 && m < 1) { shipBoomDone = true; playBoom(shipSrc, 'Nave'); } prevMachS = m; }
   // sacudón de cámara y vibración de los controles
   let shake = Math.max(0, (audio.ship?.level ?? 0) + (audio.booster?.level ?? 0) - 0.6) * 0.5;
   for (let i = pendingBooms.length - 1; i >= 0; i--) {
@@ -1141,7 +1262,7 @@ function frame() {
   // ---------------- HUD
   pMat.uniforms.uScale.value = (renderer.xr.isPresenting ? 1600 : innerHeight) * 0.5 / Math.tan(camera.fov * DEG / 2);
   histT += dt;
-  if (histT > 0.25) { histT = 0; if (hasShip() && shipStarted) histS.push([simT, S.y]); if (B) histB.push([simT, Math.max(booster.position.y, 0)]); }
+  if (histT > 0.25) { histT = 0; if (hasShip() && shipStarted) histS.push([simT, S.y, S.x, S.z]); if (B) histB.push([simT, Math.max(booster.position.y, 0), booster.position.x, booster.position.z]); if (histS.length > 2000) histS.shift(); if (histB.length > 2000) histB.shift(); }
   hudT += dtw;
   if (hudT > 0.12) {
     hudT = 0;
@@ -1193,8 +1314,9 @@ function frame() {
     hudEl.innerHTML = `<div class="row"><span>Misión: ${MISSION_NAMES[mission]}${tag}</span><span>T+${fmt(simT, 1)} s</span></div><div class="sep"></div>` +
       blocks.map(b => `<div class="veh"><div class="ph ${b.cls}">${b.title}</div>` + b.rows.map(([a, c]) => `<div class="row"><span>${a}</span><span>${c}</span></div>`).join('') + '</div>').join('') +
       (eventsLog.length ? '<div class="sep"></div><div class="log">' + eventsLog.slice(-5).map(([t, e]) => `T+${fmt(t, 1)} ${e}`).join('<br>') + '</div>' : '');
-    drawGraph();
-    if (infoPanel.visible) drawPanel(vr);
+    if ($('hud').style.display !== 'none') drawGraph();
+    drawSpaceX();
+    if (infoPanel.visible) panelTex.needsUpdate = true;
   }
   renderer.render(scene, camera);
 }
@@ -1208,7 +1330,98 @@ function drawGraph() {
   gctx.fillStyle = '#8a94a3'; gctx.font = '20px system-ui'; gctx.fillText(`Altura (escala √) — máx. ${fmt(hMax / 1000, 1)} km`, 10, 24);
 }
 
+// ================================================================ TELEMETRÍA ESTILO SPACEX (escritorio y VR) + MINIMAPA
+const sx = $('sx'), sxg = sx.getContext('2d');
+const SXF = '"D-DIN", "DIN Alternate", "Barlow Semi Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif';
+const B_OUTER = Array.from({ length: 20 }, (_, i) => { const a = (i / 20) * Math.PI * 2 + 0.16; return [Math.cos(a) * 4.0, Math.sin(a) * 4.0]; });
+const SHIP_RVAC = [90, 210, 330].map(d => [Math.cos(d * DEG) * 2.9, Math.sin(d * DEG) * 2.9]);
+function sxGauge(cx, cy, r, frac, value, unit, label) {
+  const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
+  sxg.lineCap = 'round';
+  sxg.strokeStyle = 'rgba(255,255,255,.18)'; sxg.lineWidth = 5; sxg.beginPath(); sxg.arc(cx, cy, r, a0, a1); sxg.stroke();
+  sxg.strokeStyle = '#ffffff'; sxg.lineWidth = 6; sxg.beginPath(); sxg.arc(cx, cy, r, a0, a0 + (a1 - a0) * clamp(frac, 0, 1)); sxg.stroke();
+  sxg.fillStyle = '#fff'; sxg.textAlign = 'center';
+  sxg.font = `600 34px ${SXF}`; sxg.fillText(value, cx, cy + 8);
+  sxg.font = `500 14px ${SXF}`; sxg.fillStyle = 'rgba(255,255,255,.75)'; sxg.fillText(unit, cx, cy + 30);
+  sxg.font = `600 14px ${SXF}`; sxg.fillStyle = 'rgba(255,255,255,.9)'; sxg.fillText(label, cx, cy + r + 24);
+}
+function sxEngines(cx, cy, r, list, lit, scale) {
+  sxg.strokeStyle = 'rgba(255,255,255,.35)'; sxg.lineWidth = 2; sxg.beginPath(); sxg.arc(cx, cy, r, 0, Math.PI * 2); sxg.stroke();
+  list.forEach(([x, z, rr], i) => {
+    sxg.beginPath(); sxg.arc(cx + x * scale, cy + z * scale, rr, 0, Math.PI * 2);
+    if (lit(i)) { sxg.fillStyle = '#fff'; sxg.fill(); } else { sxg.strokeStyle = 'rgba(255,255,255,.4)'; sxg.lineWidth = 1.5; sxg.stroke(); }
+  });
+}
+function sxVehicle(side, name, active, spd, alt, altMax, engines) {
+  const L = side === 'L';
+  const ex = L ? 112 : 1488, g1 = L ? 290 : 1130, g2 = L ? 450 : 1290, cy = 128;
+  sxg.globalAlpha = active ? 1 : 0.45;
+  sxg.fillStyle = '#fff'; sxg.font = `600 17px ${SXF}`; sxg.textAlign = L ? 'left' : 'right';
+  sxg.fillText(name, L ? 40 : 1560, 34);
+  engines();
+  const altTxt = alt >= 1000 ? fmt(alt / 1000, alt >= 10000 ? 0 : 1) : fmt(alt);
+  sxGauge(g1, cy, 58, spd / 3000, fmt(spd), 'KM/H', 'SPEED');
+  sxGauge(g2, cy, 58, alt / altMax, altTxt, alt >= 1000 ? 'KM' : 'M', 'ALTITUDE');
+  sxg.globalAlpha = 1;
+}
+function sxMinimap(cx, cy, r) {
+  const pts = [];
+  if (hasShip() && shipStarted) pts.push([S.x, S.z]);
+  if (B) pts.push([booster.position.x, booster.position.z]);
+  const c0 = [0, -130];
+  let R = 1600; for (const [x, z] of pts) R = Math.max(R, Math.hypot(x - c0[0], z - c0[1]) * 1.25);
+  R = Math.min(R, 40000);
+  const sc = r / R, P = (x, z) => [cx + (x - c0[0]) * sc, cy + (z - c0[1]) * sc];
+  sxg.save(); sxg.beginPath(); sxg.arc(cx, cy, r, 0, Math.PI * 2); sxg.clip();
+  sxg.fillStyle = 'rgba(16,40,58,.85)'; sxg.fillRect(cx - r, cy - r, 2 * r, 2 * r);              // mar
+  sxg.fillStyle = 'rgba(70,66,52,.9)'; sxg.beginPath();                                          // tierra (oeste de la costa)
+  for (let i = 0; i <= 40; i++) { const z = c0[1] - R + 2 * R * i / 40; const [px, py] = P(coastX(z), z); i ? sxg.lineTo(px, py) : sxg.moveTo(px, py); }
+  sxg.lineTo(cx - r, cy + r); sxg.lineTo(cx - r, cy - r); sxg.closePath(); sxg.fill();
+  sxg.strokeStyle = 'rgba(255,255,255,.12)'; sxg.lineWidth = 1;                                  // anillos de distancia
+  for (const d of [1000, 5000, 10000, 20000]) if (d < R) { sxg.beginPath(); sxg.arc(...P(...c0), d * sc, 0, Math.PI * 2); sxg.stroke(); }
+  const trail = (h, col) => { if (h.length < 2) return; sxg.strokeStyle = col; sxg.lineWidth = 1.5; sxg.beginPath(); h.forEach(([, , x, z], i) => { const [px, py] = P(x, z); i ? sxg.lineTo(px, py) : sxg.moveTo(px, py); }); sxg.stroke(); };
+  trail(histB, 'rgba(79,179,255,.7)'); trail(histS, 'rgba(255,122,47,.7)');
+  const [tx, ty] = P(TOWER_X, SITE.z), [px, py] = P(0, 0);
+  sxg.fillStyle = '#fff'; sxg.fillRect(tx - 2, ty - 2, 4, 4); sxg.strokeStyle = '#fff'; sxg.lineWidth = 1.2; sxg.beginPath(); sxg.arc(px, py, 3, 0, Math.PI * 2); sxg.stroke();
+  // espectador (vos) con la dirección de la mirada
+  camera.getWorldPosition(camW); camera.getWorldDirection(camFwd);
+  const [vx, vy] = P(camW.x, camW.z), ang = Math.atan2(camFwd.z, camFwd.x);
+  sxg.fillStyle = 'rgba(255,255,255,.9)'; sxg.beginPath(); sxg.moveTo(vx + Math.cos(ang) * 7, vy + Math.sin(ang) * 7); sxg.lineTo(vx + Math.cos(ang + 2.5) * 5, vy + Math.sin(ang + 2.5) * 5); sxg.lineTo(vx + Math.cos(ang - 2.5) * 5, vy + Math.sin(ang - 2.5) * 5); sxg.fill();
+  const dot = (x, z, col) => { const [qx, qy] = P(x, z); sxg.fillStyle = col; sxg.beginPath(); sxg.arc(qx, qy, 5, 0, Math.PI * 2); sxg.fill(); sxg.strokeStyle = '#fff'; sxg.lineWidth = 1.5; sxg.stroke(); };
+  if (B) dot(booster.position.x, booster.position.z, '#4fb3ff');
+  if (hasShip() && shipStarted) dot(S.x, S.z, '#ff7a2f');
+  sxg.restore();
+  sxg.strokeStyle = 'rgba(255,255,255,.5)'; sxg.lineWidth = 1.5; sxg.beginPath(); sxg.arc(cx, cy, r, 0, Math.PI * 2); sxg.stroke();
+  sxg.fillStyle = 'rgba(255,255,255,.7)'; sxg.font = `600 11px ${SXF}`; sxg.textAlign = 'center'; sxg.fillText('N', cx, cy - r + 12);
+  sxg.fillText(R >= 2000 ? `${fmt(R / 1000, 0)} KM` : `${fmt(R)} M`, cx, cy + r - 6);
+}
+function drawSpaceX() {
+  const W = sx.width, H = sx.height;
+  sxg.clearRect(0, 0, W, H);
+  const gr = sxg.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.45, 'rgba(0,0,0,.45)'); gr.addColorStop(1, 'rgba(0,0,0,.72)');
+  sxg.fillStyle = gr; sxg.fillRect(0, 0, W, H);
+  // booster (izquierda)
+  const bOnSet = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
+  const bList = [...B_CENTER.map(([x, z]) => [x, z, 4.2]), ...B_MID.map(([x, z]) => [x, z, 4.2]), ...B_OUTER.map(([x, z]) => [x, z, 4.2])];
+  const bfl = B && B.phase < 3;
+  sxVehicle('L', 'SUPER HEAVY', !!B, bfl ? Math.hypot(B.vx, B.vy, B.vz) * 3.6 : 0, B ? Math.max(booster.position.y, 0) : 0, Math.max(hBooster0, 1000),
+    () => sxEngines(112, 128, 62, bList, i => B && B.nEng > 0 && i < 13 && (bOnSet ? bOnSet.has(i) : true), 12.5));
+  // nave (derecha)
+  const sList = [...NOZZLES.map(([x, z]) => [x, z, 7]), ...SHIP_RVAC.map(([x, z]) => [x, z, 11])];
+  sxVehicle('R', 'STARSHIP', hasShip() && shipStarted, hasShip() ? Math.hypot(S.vx, S.vy, S.vz) * 3.6 : 0, hasShip() ? Math.max(S.y - 0.15, 0) : 0, Math.max(hShip0, 1000),
+    () => sxEngines(1488, 128, 62, sList, i => i < 3 && i < S.nEng && ship.visible, 13));
+  // centro: reloj, evento y minimapa
+  const t = Math.floor(simT), hh = String(Math.floor(t / 3600)).padStart(2, '0'), mm = String(Math.floor(t / 60) % 60).padStart(2, '0'), ss = String(t % 60).padStart(2, '0');
+  sxg.fillStyle = '#fff'; sxg.textAlign = 'center'; sxg.font = `600 30px ${SXF}`; sxg.fillText(`T+ ${hh}:${mm}:${ss}`, 800, 222);
+  const lastEv = eventsLog.length ? eventsLog[eventsLog.length - 1][1].toUpperCase() : (mission === 'ship' ? 'STARSHIP — DESCENSO' : 'SUPER HEAVY — REGRESO');
+  sxg.font = `500 13px ${SXF}`; sxg.fillStyle = 'rgba(255,255,255,.8)'; sxg.fillText(lastEv, 800, 186);
+  sxMinimap(800, 96, 78);
+}
+$('tSx').onclick = () => { const b = $('tSx'); b.classList.toggle('on'); sx.style.display = b.classList.contains('on') ? '' : 'none'; };
+mkBtns('cloudsSel', [['0', 'Ninguna'], ['1', 'Pocas'], ['2', 'Muchas']], k => { buildClouds(+k); refreshUI(); vrMenuDirty = true; });
+
 // ================================================================ ARRANQUE
+buildClouds(1);
 setTOD('tarde');
 restart(false);
 setView(0);

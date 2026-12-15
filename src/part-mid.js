@@ -91,7 +91,16 @@ function siteMask(x, z) {
   const b = 1 - sstep(0, 40, Math.hypot(bx, bz));                                     // explanada de la torre
   const cx = Math.max(Math.abs(x) - 25, 0), cz = Math.max(SITE.z - z, 0, z);
   const c = 1 - sstep(0, 25, Math.hypot(cx, cz));                                     // camino pad–torre
-  return Math.max(a, b, c);
+  // Pad 2 (OLP-2, ≈357 m al oeste y 63 m al norte de la OLM-A) y planta de separación de aire
+  const ex = Math.max(-615 - x, 0, x + 245), ez = Math.max(SITE.z - 175 - z, 0, z - (SITE.z + 95));
+  const e = 1 - sstep(0, 35, Math.hypot(ex, ez));
+  const fx = Math.max(Math.abs(x + 190) - 70, 0), fz = Math.max(Math.abs(z - SITE.z + 20) - 12, 0);
+  const f = 1 - sstep(0, 15, Math.hypot(fx, fz));                                     // camino entre pads
+  const gx = Math.max(Math.abs(x + 1500) - 85, 0), gz = Math.max(Math.abs(z - (ROAD_Z + 180)) - 65, 0);
+  const g = 1 - sstep(0, 25, Math.hypot(gx, gz));                                     // Massey's
+  const px = Math.max(-2840 - x, 0, x + 2200), pz = Math.max(ROAD_Z - 190 - z, 0, z - (ROAD_Z + 160));
+  const pr = 1 - sstep(0, 30, Math.hypot(px, pz));                                    // sitio de producción
+  return Math.max(a, b, c, e, f, g, pr);
 }
 function lagoonAmt(x, z) {
   const far = sstep(380, 650, Math.hypot(x + 40, z + 130));
@@ -434,13 +443,101 @@ const chop = {};
   for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(ht, M.white); m.position.set(14, 3, 24 + i * 6); m.castShadow = true; tg.add(m); }
   box(18, 6, 10, M.shed, -30, 3, 30, tg);
   box(40, 0.6, 1.2, M.darkSteel, -20, 3.5, 10, tg);                   // cañerías hacia la OLM
-  // centro de producción de Starbase sobre la Highway 4 (≈2,5 km al oeste)
-  const pr = new THREE.Group(); pr.position.set(-2550, 0, ROAD_Z - 120); scene.add(pr);
-  box(60, 82, 48, M.shed, 0, 41, 0, pr); box(48, 62, 36, M.shed, 90, 31, 10, pr); box(40, 30, 70, M.shed, -80, 15, 20, pr);
-  const tent = new THREE.CylinderGeometry(15, 15, 70, 24, 1, false, 0, Math.PI); tent.rotateZ(Math.PI / 2); tent.rotateX(Math.PI / 2);
-  for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(tent, M.white); m.rotation.x = -Math.PI / 2; m.rotation.z = 0; m.position.set(-40 + i * 36, 0, -90); pr.add(m); }
-  // pad suborbital viejo y antenas cerca del pad
-  box(6, 9, 6, M.shed, 70, 4.5, 60);
+}
+// ---------------------------------------------------------------- más instalaciones de Starbase (ubicaciones aproximadas salvo el Pad 2)
+const baseExtra = new THREE.Group(); scene.add(baseExtra);
+{
+  const steel = new THREE.MeshStandardMaterial({ color: 0xc8ccd0, roughness: 0.32, metalness: 0.75 });      // acero inoxidable de los vehículos
+  const glass = new THREE.MeshStandardMaterial({ color: 0x6f8796, roughness: 0.15, metalness: 0.5 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x24272b, roughness: 0.8 });
+  const solar = new THREE.MeshStandardMaterial({ color: 0x1b2633, roughness: 0.25, metalness: 0.4 });
+  const cyl = (r, h, mat, x, y, z, parent, seg = 24) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; };
+  const hTank = (r, L, mat, x, y, z, parent, alongX = true) => { const g = new THREE.CylinderGeometry(r, r, L, 20); alongX ? g.rotateZ(Math.PI / 2) : g.rotateX(Math.PI / 2); const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m);
+    for (const sx of [-1, 1]) { const cap = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat); cap.rotation.z = alongX ? -sx * Math.PI / 2 : 0; cap.rotation.x = alongX ? 0 : sx * Math.PI / 2; cap.position.set(x + (alongX ? sx * L / 2 : 0), y, z + (alongX ? 0 : sx * L / 2)); parent.add(cap); }
+    return m; };
+  // celosía de torre (instanciada) reutilizable
+  const lattice = (parent, cx, cz, W, y0, y1, nSec, t = 0.5) => {
+    const mats = [], tm = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const add = (a, b, th) => { p.addVectors(a, b).multiplyScalar(0.5); const d = new THREE.Vector3().subVectors(b, a), L = d.length(); q.setFromUnitVectors(up, d.normalize()); sc.set(th, L, th); tm.compose(p, q, sc); mats.push(tm.clone()); };
+    const V = (x, y, z) => new THREE.Vector3(cx + x, y, cz + z), hs = (y1 - y0) / nSec, cs = [[-W, -W], [W, -W], [W, W], [-W, W]];
+    for (let i = 0; i < nSec; i++) { const ya = y0 + i * hs, yb = ya + hs;
+      for (let k = 0; k < 4; k++) { const [xa, za] = cs[k], [xb, zb] = cs[(k + 1) % 4]; add(V(xa, yb, za), V(xb, yb, zb), t); add(V(xa, ya, za), V(xb, yb, zb), t * 0.8); add(V(xb, ya, zb), V(xa, yb, za), t * 0.8); add(V(xa, ya, za), V(xa, yb, za), t * 1.3); } }
+    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.towerSteel, mats.length); mats.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = im.receiveShadow = true; parent.add(im); return im;
+  };
+
+  // ===== Pad 2 (Orbital Launch Pad 2): torre, mesa OLM-B sobre zanja de llamas, granja de tanques horizontales y diluvio de agua
+  const P2 = new THREE.Group(); P2.position.set(-357, 0, SITE.z - 63); baseExtra.add(P2);
+  box(150, 0.4, 130, M.concrete, -10, 0.05, 10, P2, false);                                  // explanada
+  // zanja de llamas hacia el este, con paredes de hormigón y deflector
+  box(16, 0.1, 70, dark, 0, 0.27, 34, P2, false);
+  for (const sx of [-1, 1]) box(1.4, 7, 70, M.concrete, sx * 8.7, 3.5, 34, P2);
+  const defl = box(16, 1.2, 24, M.darkSteel, 0, 2.2, 6, P2); defl.rotation.x = -0.35;
+  // mesa OLM-B: anillo sobre cuatro patas de hormigón, con abrazaderas
+  for (const [x, z] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) box(4.2, 15, 4.2, M.concrete, x, 7.5, z, P2);
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 10.5, 3.2, 40, 1, true), M.darkSteel); ring.position.y = 16.6; ring.castShadow = true; P2.add(ring);
+  const ringTop = new THREE.Mesh(new THREE.RingGeometry(5.2, 10.5, 40), M.darkSteel); ringTop.rotation.x = -Math.PI / 2; ringTop.position.y = 18.2; P2.add(ringTop);
+  for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2; box(0.9, 1.6, 1.2, M.yellow, Math.cos(a) * 6.2, 19, Math.sin(a) * 6.2, P2, false); }
+  // torre (al oeste de la mesa, como en el Pad 1) con chopsticks más cortos
+  const TX = TOWER_X;
+  box(18, 11, 18, M.concrete, TX, 5.5, 0, P2);                                               // base de acero rellena de hormigón
+  lattice(P2, TX, 0, TOWER_HALF, 11, 140, 14, 0.55);
+  box(2 * TOWER_HALF + 2, 0.4, 2 * TOWER_HALF + 2, M.grating, TX, 140.2, 0, P2);
+  const car2 = new THREE.Group(); car2.position.set(TX, 62, 0); P2.add(car2);
+  box(2 * TOWER_HALF + 3.2, 7, 2 * TOWER_HALF + 3.2, M.darkSteel, 0, 0, 0, car2);
+  for (const sg of [-1, 1]) { const pv = new THREE.Group(); pv.position.set(TOWER_HALF + 1.6, 0, sg * 6.2); pv.rotation.y = sg * 0.42; car2.add(pv);
+    const L = 21; box(L, 0.9, 2.6, M.darkSteel, L / 2, 1.9, 0, pv); box(L, 0.9, 2.6, M.darkSteel, L / 2, -1.9, 0, pv);
+    for (let i = 0; i <= 7; i++) box(0.5, 3.4, 0.5, M.towerSteel, 0.6 + i * (L - 1.2) / 7, 0, 0, pv); box(L - 5, 0.4, 0.5, M.yellow, L / 2 + 1, 2.55, -sg * 1.05, pv); }
+  const sqd = new THREE.Group(); sqd.position.set(TX + TOWER_HALF + 1, 82, -TOWER_HALF + 1); P2.add(sqd);
+  box(1.6, 3.2, 18, M.darkSteel, 0, 0, 8, sqd); box(1.8, 0.5, 18, M.yellow, 0, 1.8, 8, sqd, false);
+  box(0.4, 14, 0.4, M.towerSteel, TX - TOWER_HALF + 1, 147, -TOWER_HALF + 1, P2);           // pararrayos
+  // granja de tanques del Pad 2: módulos de tanques horizontales
+  for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) hTank(2.7, 30, M.white, -30 + i * 14, 3.2, -58 - r * 11, P2, false);
+  for (let i = 0; i < 4; i++) { box(1.2, 3.2, 1.2, M.darkSteel, -30 + i * 14, 1.6, -40, P2); }
+  box(60, 0.7, 1.2, M.darkSteel, -9, 3.6, -40, P2);                                           // colector de cañerías
+  box(1.2, 0.7, 40, M.darkSteel, 21, 3.6, -20, P2);
+  // tanques de agua del diluvio y bombas
+  for (let i = 0; i < 4; i++) cyl(5, 14, M.white, 40 + i * 12, 7, 40, P2);
+  box(22, 6, 10, M.shed, 52, 3, 58, P2);
+  // ===== planta de separación de aire (oxígeno y nitrógeno en el lugar)
+  const ASU = new THREE.Group(); ASU.position.set(-560, 0, SITE.z - 30); baseExtra.add(ASU);
+  box(70, 0.4, 60, M.concrete, 0, 0.05, 0, ASU, false);
+  box(9, 46, 9, M.white, -18, 23, -10, ASU); box(7, 38, 7, M.white, -6, 19, -10, ASU);       // cajas frías
+  box(36, 14, 18, M.shed, 12, 7, 12, ASU);                                                     // compresores
+  for (let i = 0; i < 4; i++) { box(9, 8, 9, M.grating, -24 + i * 10, 4, 18, ASU); cyl(3.6, 1.2, M.darkSteel, -24 + i * 10, 8.6, 18, ASU, 16); }   // torres de enfriamiento
+  for (let i = 0; i < 3; i++) cyl(3.4, 24, M.white, 26 + (i % 3) * 8, 12, -16, ASU);
+  // vaporizadores de nitrógeno junto a la granja del Pad 1
+  for (let i = 0; i < 10; i++) for (let j = 0; j < 2; j++) box(1.1, 9, 1.1, M.grating, SITE.x + 50 + i * 2.2, 4.5, SITE.z - 75 - j * 3);
+  // agua del diluvio del Pad 1
+  for (let i = 0; i < 3; i++) cyl(4.5, 13, M.white, SITE.x + 120 + i * 11, 6.5, SITE.z - 20, baseExtra);
+
+  // ===== sitio de pruebas Massey's (sobre la Highway 4, entre la fábrica y el sitio de lanzamiento)
+  const MS = new THREE.Group(); MS.position.set(-1500, 0, ROAD_Z + 180); baseExtra.add(MS);
+  box(160, 0.4, 120, M.concrete, 0, 0.05, 0, MS, false);
+  box(20, 12, 20, M.concrete, -30, 6, 0, MS);                                                  // soporte de encendido estático
+  lattice(MS, -30, 0, 5, 12, 30, 3, 0.45);
+  box(4, 16, 60, M.concrete, 0, 8, 0, MS);                                                     // muro de protección
+  for (let i = 0; i < 3; i++) cyl(4, 22, M.white, 30 + i * 11, 11, -25, MS);
+  hTank(3, 34, M.white, 40, 3.5, 15, MS); hTank(3, 34, M.white, 40, 3.5, 25, MS);
+  for (let i = 0; i < 2; i++) { cyl(4.5, 14, steel, -60 + i * 16, 7, 35, MS); }                 // tanques de prueba criogénica
+
+  // ===== sitio de producción (Boca Chica): Mega Bay 1 y 2, High Bay, Starfactory, Gigabay, Rocket Garden y granja solar
+  const PR = new THREE.Group(); PR.position.set(-2550, 0, ROAD_Z - 120); baseExtra.add(PR);
+  const bay = (w, h, d, x, z, mat = M.shed) => { box(w, h, d, mat, x, h / 2, z, PR); box(w + 0.6, 1.2, d + 0.6, M.darkSteel, x, h + 0.6, z, PR, false); box(w * 0.5, h * 0.92, 0.3, dark, x, h * 0.46, z + d / 2 + 0.16, PR, false); };
+  bay(50, 81, 50, 120, 0);            // Mega Bay 1 (boosters)
+  bay(50, 72, 46, 185, 10, glass);    // Mega Bay 2 (naves, vidriada)
+  bay(28, 81, 24, 70, 40);            // High Bay
+  bay(26, 60, 22, 40, 55);            // Mid Bay
+  box(230, 26, 70, glass, -90, 13, 10, PR); box(232, 1.2, 72, M.darkSteel, -90, 26.6, 10, PR, false);   // Starfactory
+  box(80, 95, 60, M.shed, 290, 47.5, -10, PR); lattice(PR, 290, -10, 34, 95, 110, 2, 0.6);             // Gigabay
+  box(28, 9, 16, glass, -60, 4.5, 80, PR);                                                     // Stargate (centro de control)
+  // Rocket Garden: vehículos retirados de pie
+  for (let i = 0; i < 5; i++) { const big = i % 2 === 0; const h = big ? 60 : 44; cyl(4.5, h, steel, -10 + i * 13, h / 2, 92, PR);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(4.5, big ? 6 : 14, 24), steel); nose.position.set(-10 + i * 13, h + (big ? 3 : 7), 92); PR.add(nose); }
+  // granja solar del pueblo
+  const pg = new THREE.BoxGeometry(14, 0.15, 3.2);
+  const solarIM = new THREE.InstancedMesh(pg, solar, 120); const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.45);
+  let k = 0; for (let r = 0; r < 20; r++) for (let c = 0; c < 6; c++) { m4.compose(new THREE.Vector3(-260 + c * 16, 1.6, 160 + r * 6), qq, new THREE.Vector3(1, 1, 1)); solarIM.setMatrixAt(k++, m4); }
+  PR.add(solarIM);
 }
 // personas y vehículos para escala
 const people = new THREE.Group(); scene.add(people);

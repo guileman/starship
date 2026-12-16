@@ -1067,14 +1067,29 @@ function applyZoomAuto(z) {
   zoom = z; camera.fov = BASE_FOV / zoom; camera.updateProjectionMatrix();
   if (++azLbl % 8 === 0) { $('fov').value = sliderOf(z); $('fovV').textContent = `${fmtZ(z)} (${fmt(BASE_FOV / z, 1)}°)`; refreshZooms(); }
 }
+// plano: abierto (largo, con entorno y a veces el suelo), medio, o cerrado (corto); nunca dos cerrados seguidos
+let azShot = 'wide', azGround = false;
+function pickShot() {
+  const r = Math.random();
+  azShot = azShot === 'close' ? (r < 0.6 ? 'wide' : 'medium') : (r < 0.45 ? 'wide' : r < 0.78 ? 'medium' : 'close');
+  if (azShot === 'wide') { azRnd = 0.035 + Math.random() * 0.05; azGround = Math.random() < 0.6; azNext = tWall + 10 + Math.random() * 8; }
+  else if (azShot === 'medium') { azRnd = 0.1 + Math.random() * 0.08; azGround = false; azNext = tWall + 6 + Math.random() * 5; }
+  else { azRnd = 0.25 + Math.random() * 0.2; azGround = false; azNext = tWall + 3 + Math.random() * 2.5; }
+}
 function updateAutoZoom(dtw) {
   const v = VIEWS[viewIdx];
   if (!v.press || !autoZoomOn || renderer.xr.isPresenting || tWall < manualZoomUntil || !(hasShip() && shipStarted || B)) { azActive = false; return; }
-  if (!azActive) { azActive = true; azLog = Math.log(zoom); azNext = 0; }
-  if (tWall > azNext) { azRnd = Math.exp(Math.log(0.16) + Math.random() * Math.log(0.6 / 0.16)); azNext = tWall + 8 + Math.random() * 8; }
+  if (!azActive) { azActive = true; azLog = Math.log(zoom); azShot = 'close'; pickShot(); }
+  if (tWall > azNext) pickShot();
   const k = focusVeh(), tgt = vehCenter(k); camera.getWorldPosition(camW);
   const d = camW.distanceTo(tgt), objH = k === 'ship' ? 50 : 71;
-  const want = clamp(Math.tan(BASE_FOV / 2 * DEG) * 2 * d * azRnd / objH, 1, ZMAX);
+  let want = clamp(Math.tan(BASE_FOV / 2 * DEG) * 2 * d * azRnd / objH, 1, ZMAX);
+  if (azGround) {   // que entre el suelo: el campo vertical debe llegar debajo del horizonte
+    const el = Math.atan2(tgt.y - camW.y, Math.hypot(tgt.x - camW.x, tgt.z - camW.z));
+    const half = Math.atan(Math.tan(BASE_FOV / 2 * DEG) * innerHeight / Math.max(innerWidth, innerHeight));
+    want = Math.min(want, Math.tan(half) / Math.tan(Math.min(el + 0.012, 1.2)));
+  }
+  want = clamp(want, 1, ZMAX);
   const dl = (Math.log(want) - azLog) * (1 - Math.exp(-dtw / 3));          // suave: constante de tiempo de 3 s
   azLog += clamp(dl, -0.35 * dtw, 0.35 * dtw);                              // y nunca más rápido que ~×1,4 por segundo
   applyZoomAuto(Math.exp(azLog));
@@ -1617,9 +1632,22 @@ function placeObCam() {
 // las naves van en una capa propia (5): las ventanas pueden dibujar el paisaje con un plano cercano lejano
 // (sin parpadeo por falta de precisión) y después el vehículo encima, con un plano cercano chico
 const VEH_LAYER = 5;
+let structTagged = false; const _siteC = new THREE.Vector3(0, 60, -130);
 function tagVehicleLayers() {
   for (const o of [ship, booster]) o.traverse(c => { if (c.isLight) c.layers.enable(VEH_LAYER); else c.layers.set(VEH_LAYER); });
   scene.traverse(c => { if (c.isLight) c.layers.enable(VEH_LAYER); });
+  // torre, brazos, mesa y pad: también en la pasada precisa, para que tapen bien al booster en la captura
+  if (!structTagged && window.__ready) {
+    structTagged = true;
+    const _p = new THREE.Vector3(), sph = new THREE.Sphere();
+    scene.traverse(c => {
+      if (!c.isMesh || c.isPoints || c.isSprite || c === water || c === terrain) return;
+      let inVeh = false; for (let q = c; q; q = q.parent) if (q === ship || q === booster) { inVeh = true; break; } if (inVeh) return;
+      if (c.isInstancedMesh) { c.computeBoundingSphere(); sph.copy(c.boundingSphere).applyMatrix4(c.matrixWorld); }
+      else { if (!c.geometry.boundingSphere) c.geometry.computeBoundingSphere(); sph.copy(c.geometry.boundingSphere).applyMatrix4(c.matrixWorld); }
+      if (sph.radius < 250 && Math.hypot(sph.center.x, sph.center.z + 130) < 330) c.layers.enable(VEH_LAYER);
+    });
+  }
 }
 camera.layers.enable(VEH_LAYER); teleCam.layers.enable(VEH_LAYER); pipCam.layers.enable(VEH_LAYER);
 teleCam.near = 30; teleCam.updateProjectionMatrix();
@@ -1756,9 +1784,11 @@ function updateGimbals(dt) {
     const t2 = (S.y - SIM_CFG.hIgn) / Math.max(-S.vy, 1);
     if (t2 < 5) { jit = 3.5 * sstep(5, 3.5, t2); tp = 2.5 * Math.sin(t * 2.4) * sstep(5, 2, t2); if (!chkS) { chkS = true; explain('s_check', 's'); } }   // chequeo de cardanes antes del encendido
   } else if (S.phase === 1) {
-    const ft = S.flipT;
-    tp = 13 * Math.sin(Math.PI * clamp(ft / 1.5, 0, 1)) - 9 * Math.sin(Math.PI * clamp((ft - 2.3) / 1.6, 0, 1));    // empuja la cola para iniciar el giro y luego lo frena
-    ts = 1.5 * Math.sin(ft * 3.1); jit = 1.2;
+    // los cardanes se inclinan apenas encienden los motores (antes de que la nave empiece a rotar) y después siguen el par
+    // necesario: empujan la cola para iniciar el giro y la frenan al final
+    const ft = S.flipT, lead = 12 * sstep(0, 0.8, ft) * (1 - sstep(0.8, 2.0, ft));
+    tp = clamp(lead - (S.pAcc || 0) * 0.5, -14, 14);
+    ts = 1.2 * Math.sin(ft * 2.6); jit = 1.0;
   } else if (S.phase === 2) { tp = clamp((S.pErr || 0) * 1.4, -9, 9); ts = clamp((S.sErr || 0) * 1.4, -9, 9); jit = 1.3; }
   setGimbals(shipGim, tp, ts, dt, t, jit);
   // booster
@@ -1839,7 +1869,7 @@ function frame() {
   for (const f of flaps) {
     let a;
     if (S.phase === 0) a = (f.fwd ? 12 : 4) + Math.sin(flapTime * (f.fwd ? 2.1 : 2.6) + (f.sign > 0 ? 0 : 1.3)) * 6 + (f.fwd ? -S.flap : S.flap) * 4;
-    else if (S.phase === 1) a = lerp(f.fwd ? 12 : 4, 60, sstep(0.5, 3.5, S.flipT));
+    else if (S.phase === 1) a = lerp(f.fwd ? 12 : 4, 60, sstep(1.3, 4.6, S.flipT));
     else a = 60;
     f.piv.rotation.y = -f.sign * a * DEG;
   }
@@ -2060,17 +2090,19 @@ function frame() {
   if (renderer.xr.isPresenting) { capPanel.visible = capsOn && capList.length > 0; if (vrCapsDirty && capPanel.visible) { vrCapsDirty = false; drawVrCaps(); } } else capPanel.visible = false;
   renderTele();
   renderPip();
-  if (!renderer.xr.isPresenting && mainHag > 400) {
+  let dVeh = Infinity; { camera.getWorldPosition(camW); for (const o of [ship, booster]) if (o.visible) dVeh = Math.min(dVeh, camW.distanceTo(o.position)); }
+  if (!renderer.xr.isPresenting && (mainHag > 400 || (dVeh > 700 && dVeh < Infinity))) {
     // desde lo alto el plano cercano es grande (precisión de profundidad): el paisaje va primero y las naves encima,
     // con su propio plano cercano, así no se recortan aunque estén cerca (persecución a gran altura)
     camera.getWorldPosition(camW);
     let dMin = Infinity, dMax = 0;
     for (const o of [ship, booster]) if (o.visible) { const d = camW.distanceTo(o.position); dMin = Math.min(dMin, d); dMax = Math.max(dMax, d); }
+    if (structTagged) { const dS = camW.distanceTo(_siteC); dMin = Math.min(dMin, dS); dMax = Math.max(dMax, dS); }
     const n0 = camera.near, f0 = camera.far;
     camera.layers.set(0); renderer.render(scene, camera);
     if (dMax > 0) {
       const ac = renderer.autoClear; renderer.autoClear = false; renderer.clearDepth();
-      camera.layers.set(VEH_LAYER); camera.near = clamp(dMin - 150, 0.25, 1e5); camera.far = dMax + 300; camera.updateProjectionMatrix();
+      camera.layers.set(VEH_LAYER); camera.near = clamp(dMin - 350, 0.25, 1e5); camera.far = dMax + 400; camera.updateProjectionMatrix();
       renderer.render(scene, camera);
       renderer.autoClear = ac;
     }

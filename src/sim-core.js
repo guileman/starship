@@ -1,18 +1,21 @@
 // ===== SIM-CORE (física del descenso de Starship) =====
 // Ejes: x = este, y = arriba, z = sur. Pad en el origen. Unidades SI.
 const SIM_AIM = { x: -145, v: -19 };
-const SIM_CFG = { M: 115000, hIgn: 470 };   // parámetros editables desde el menú
+const SIM_CFG = { M: 115000, hIgn: 700 };   // parámetros editables desde el menú
 const SIM = (() => {
   const G = 9.81, TMAX = 2.3e6, TMIN = 0.40, ISP_G0 = 327 * 9.80665;
   let M = SIM_CFG.M;
   const D = 9, L = 50.3, DEG = Math.PI / 180;
   const PAD = { x: 0, z: 0, y: 0.15 };
   let H_IGN = SIM_CFG.hIgn;   // altura de encendido (base de la nave)
-  const FLIP_T = 4.8;         // duración del giro [s]
+  // giro: primero encienden los motores y se mueven los cardanes; recién después rota la nave (suave, sin tirones)
+  const F_LEAD = 0.8, F_ROT = 4.0, F_SET = 2.2, FLIP_T = F_LEAD + F_ROT + F_SET, F_OV = -6;
   const rho = h => 1.225 * Math.exp(-Math.max(h, 0) / 8500);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const lerp = (a, b, t) => a + (b - a) * t;
   const ss = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+  const s5 = t => { t = clamp(t, 0, 1); return t * t * t * (t * (6 * t - 15) + 10); };          // aceleración angular nula al empezar y al terminar
+  const s5a = t => (t <= 0 || t >= 1) ? 0 : 60 * t * (2 * t * t - 3 * t + 1);              // su derivada segunda
 
   function create(h0 = 6000) {
     const k = Math.min(h0 / 6000, 1.4);
@@ -69,7 +72,7 @@ const SIM = (() => {
       S.pitch += (90 - ax * 2.5 - S.pitch) * Math.min(1, dt * 1.5);
       S.side += (-az * 0.02 - S.side) * Math.min(1, dt * 1.5);
       S.flap = ax;
-      if (h <= H_IGN) { S.phase = 1; S.flipT = 0; S.events.push(['ign', S.t]); }
+      if (h <= H_IGN) { S.phase = 1; S.flipT = 0; S.p0 = S.pitch; S.events.push(['ign', S.t]); }
     } else if (S.phase === 1 || S.phase === 2) {
       const hh = Math.max(h, 0);
       // perfil de velocidad vertical deseada (quemado de aterrizaje)
@@ -81,9 +84,10 @@ const SIM = (() => {
       if (S.phase === 1) {
         // Giro: los Raptor encienden y la nave rota de panza a vertical con sobrepaso
         S.flipT += dt;
-        const ft = S.flipT, p0 = 90, ov = -9, t1 = 3.3;
-        if (ft < t1) S.pitch = p0 + (ov - p0) * ss(ft / t1);
-        else S.pitch = ov * (1 - ss((ft - t1) / (FLIP_T - t1)));
+        const ft = S.flipT, p0 = S.p0 ?? 90, u = (ft - F_LEAD) / F_ROT, u2 = (ft - F_LEAD - F_ROT) / F_SET;
+        if (ft < F_LEAD) { S.pitch = p0; S.pAcc = 0; }
+        else if (u < 1) { S.pitch = p0 + (F_OV - p0) * s5(u); S.pAcc = (F_OV - p0) * s5a(u) / (F_ROT * F_ROT); }
+        else { S.pitch = F_OV * (1 - s5(u2)); S.pAcc = -F_OV * s5a(u2) / (F_SET * F_SET); }
         S.side *= (1 - dt);
         const byNow = Math.max(Math.cos(S.pitch * DEG), 0.25);
         let Treq = M * ay / byNow;
@@ -98,7 +102,7 @@ const SIM = (() => {
         const aHmax = Math.max(0, -hvAlong) * 0.9 + 2.5;
         if (sp > 0.05) Treq = Math.min(Treq, M * aHmax / sp);
         S.thr = clamp(Treq / (S.nEng * TMAX), TMIN, 1);
-        if (ft < 0.5) S.thr = TMIN + (S.thr - TMIN) * ft / 0.5; // arranque
+        if (ft < F_LEAD) S.thr = TMIN * (0.15 + 0.85 * ss(ft / F_LEAD)); // arranque progresivo de los Raptor (todavía acostada)
         T = S.nEng * S.thr * TMAX;
         if (ft >= FLIP_T) { S.phase = 2; S.events.push(['flipEnd', S.t]); }
       } else {
@@ -116,9 +120,9 @@ const SIM = (() => {
         const pDes = Math.atan2(dX, Math.hypot(dY, dZ)) / DEG;
         const sDes = Math.atan2(dZ, dY);
       S.pErr = pDes - S.pitch; S.sErr = (sDes - S.side) / DEG;   // para el vectorizado de los motores
-        const rl = 20 * dt;
-        S.pitch += clamp(pDes - S.pitch, -rl, rl);
-        S.side += clamp(sDes - S.side, -rl * DEG, rl * DEG);
+        const rl = 14 * dt, kk = Math.min(1, dt * 3);        // suave: primer orden y tope de 14°/s
+        S.pitch += clamp((pDes - S.pitch) * kk, -rl, rl);
+        S.side += clamp((sDes - S.side) * kk, -rl * DEG, rl * DEG);
         const Treq = M * Math.hypot(dX, dY, dZ);
         let n = clamp(Math.ceil(Treq / (0.95 * TMAX)), 1, 3);
         if (n < S.nEng) { S.events.push(['eng' + n, S.t]); S.nEng = n; }
@@ -146,11 +150,16 @@ const SIM = (() => {
   }
   // reajusta el punto de mira de la caída panza abajo cuando cambian masa o altura de encendido
   function autoTune(h0 = 6000) {
+    // busca el punto de mira y la velocidad lateral con que la nave llega al giro (el empuje del giro la compensa)
+    const run = (st = 1 / 20) => { const S = create(h0); while (S.phase < 3 && S.t < 900) step(S, st); return Math.hypot(S.x, S.z) + 8 * S.tdV + (S.phase < 3 ? 1e4 : 0); };
     let best = null;
-    const run = () => { const S = create(h0); while (S.phase < 3 && S.t < 900) step(S, 1 / 60); return Math.hypot(S.x, S.z) + 8 * S.tdV + (S.phase < 3 ? 1e4 : 0); };
-    for (let x = -500; x <= 400; x += 20) { SIM_AIM.x = x; const e = run(); if (!best || e < best.e) best = { x, e }; }
-    for (let x = best.x - 15; x <= best.x + 15; x += 5) { SIM_AIM.x = x; const e = run(); if (e < best.e) best = { x, e }; }
-    SIM_AIM.x = best.x; return best;
+    for (const v of [-22, -32, -42, -50]) { SIM_AIM.v = v;
+      for (let x = -600; x <= 400; x += 50) { SIM_AIM.x = x; const e = run(); if (!best || e < best.e) best = { x, v, e }; } }
+    SIM_AIM.v = best.v;
+    for (let v = best.v - 4; v <= best.v + 4; v += 4) { SIM_AIM.v = v;
+      for (let x = best.x - 30; x <= best.x + 30; x += 15) { SIM_AIM.x = x; const e = run(1 / 60); if (e < best.e || (best.fine !== true)) { if (e < best.e || best.fine !== true) best = { x, v, e, fine: true }; } } }
+    for (let x = best.x - 8; x <= best.x + 8; x += 4) { SIM_AIM.v = best.v; SIM_AIM.x = x; const e = run(1 / 60); if (e < best.e) best = { x, v: best.v, e, fine: true }; }
+    SIM_AIM.x = best.x; SIM_AIM.v = best.v; return best;
   }
   return { create, nearFlip, step, autoTune, bodyAxis, PAD, TMAX, L, D, G, get M() { return SIM_CFG.M; } };
 })();

@@ -956,7 +956,7 @@ const VIEWS = [
   { name: 'Cámara en la azotea — 146 m', pos: [TOWER_X + 2, TOWER_TOP, SITE.z + 6], look: [0, 0, -100] },
   { name: 'Playa de Boca Chica (1,2 km)', pos: [1180, null, 160], look: [0, 60, -100], ground: true, beach: true },
   { name: 'Prensa — Highway 4 (4 km)', pos: [-4000, null, ROAD_Z + 18], look: [0, 80, -130], ground: true, press: true },
-  { name: 'Público — South Padre Island (8 km)', pos: [-130, null, -8480], look: [0, 180, -260], ground: true },
+  { name: 'Público — South Padre Island (8 km)', pos: [-130, null, -8480], look: [0, 180, -260], ground: true, press: true },
   { name: 'Prensa 2 — 90° antihorario (4 km)', pos: [-612, null, 3870], look: [0, 80, -130], ground: true, press: true, land: true },
   { name: 'Persecución — nave', chase: 'ship' },
   { name: 'Persecución — booster', chase: 'booster' },

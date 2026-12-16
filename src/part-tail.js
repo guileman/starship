@@ -755,7 +755,7 @@ function ttsClean(t) {
     .replace(/\bOLM\b/g, 'o ele eme').replace(/—/g, ',');
 }
 // ---- voz grabada (Piper "Daniela", es_AR): cada frase fija está embebida como Opus; si falta, se usa la voz del navegador
-const voiceBufs = {}; let voiceQueue = [], voicePlaying = null, voiceStart = 0;
+const voiceBufs = {}; let voiceQueue = [], voicePlaying = null, voiceStart = 0, voiceVol = 0.35, voiceOut = null;   // la voz, más baja que los motores
 function voiceBuf(key) {
   if (!audio.ctx || !window.VOICE_CLIPS || !window.VOICE_CLIPS[key]) return null;
   if (!voiceBufs[key]) {
@@ -769,7 +769,7 @@ let _rc = null;
 async function playVoiceClip(p) {
   const buf = await p; if (!buf) return false;
   const ctx = audio.ctx, src = ctx.createBufferSource(); src.buffer = buf;
-  const out = ctx.createGain(); out.gain.value = clamp(+$('vol').value / 100, 0, 1.5) * 1.1; out.connect(ctx.destination);
+  const out = ctx.createGain(); out.gain.value = clamp(+$('vol').value / 100, 0, 1.5) * voiceVol; out.connect(ctx.destination); voiceOut = out;
   if (radioOn) {   // la voz misma pasa por "la radio": banda de teléfono, saturación y un poco más de presencia
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 380; hp.Q.value = 0.9;
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3000; lp.Q.value = 0.9;
@@ -838,7 +838,7 @@ function speak(phrase, comment = false) {
     if (TTS.pending) TTS.cancel();                    // frases cortas en fila; si se acumulan (tiempo acelerado), se descarta lo viejo
     const u = new SpeechSynthesisUtterance(ttsClean(phrase));
     u.lang = ttsVoice ? ttsVoice.lang : 'es-AR'; if (ttsVoice) u.voice = ttsVoice;
-    u.rate = radioOn ? 1.1 : 1.05; u.pitch = radioOn ? 0.9 : 1; u.volume = clamp(+$('vol').value / 100, 0.2, 1);
+    u.rate = radioOn ? 1.1 : 1.05; u.pitch = radioOn ? 0.9 : 1; u.volume = clamp(+$('vol').value / 100 * voiceVol, 0.05, 1);
     u.onstart = radioStart; u.onend = () => radioStop(false); u.onerror = () => radioStop(true);
     TTS.speak(u);
   } catch (e) {}
@@ -852,7 +852,7 @@ function radioOut() {
     radioNoise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = radioNoise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
-  const g = ctx.createGain(); g.gain.value = clamp(+$('vol').value / 100, 0, 1.5); g.connect(ctx.destination); return g;   // por fuera del compresor de los motores
+  const g = ctx.createGain(); g.gain.value = clamp(+$('vol').value / 100, 0, 1.5) * voiceVol * 0.8; g.connect(ctx.destination); return g;   // por fuera del compresor de los motores
 }
 function radioBurst(t0, dur, amp, f) {
   const ctx = audio.ctx, out = radioOut(), n = ctx.createBufferSource(); n.buffer = radioNoise; n.loop = true;
@@ -1169,6 +1169,7 @@ $('tPip').onclick = () => setPip(!pipOn);
 $('tObw').onclick = () => setOb(!obOn);
 $('tVoice').onclick = () => setVoice(!ttsOn);
 $('tRadio').onclick = () => setRadio(!radioOn);
+slider('vVoice', 'vVoiceV', v => { voiceVol = v / 100; if (voiceOut && audio.ctx) voiceOut.gain.value = clamp(+$('vol').value / 100, 0, 1.5) * voiceVol; }, v => v + ' %');
 $('bVoiceTest').onclick = () => { const was = ttsOn; ttsOn = true; speak('Prueba de voz. Así se leen los mensajes de cada evento.'); ttsOn = was || ttsOn; };
 toggle('tCaps', v => { capsOn = v; if (!v) { stopVoice(); if (TTS) TTS.cancel(); capList.forEach(c => c.el.remove()); capList.length = 0; pendingCaps.length = 0; } });
 // modo celular: pantallas bajas o angostas
@@ -1469,7 +1470,7 @@ function layoutMenu() {
     row([{ label: `Luz motores −  (${Math.round(engLightK * 100)} %)`, act: () => { $('engL').value = Math.max(0, +$('engL').value - 50); $('engL').oninput(); vrMenuDirty = true; }, small: true }, { label: 'Luz motores +', act: () => { $('engL').value = Math.min(400, +$('engL').value + 50); $('engL').oninput(); vrMenuDirty = true; } }], 2, 50);
     sec('Sonido');
     row([{ label: 'Sonido', on: () => audio.on, act: () => $('tSound').click() }, { label: 'Retardo físico', on: () => audio.delayOn, act: () => $('tDelay').click() },
-      { label: `Vol −  (${$('vol').value} %)`, act: () => nudge('vol', -1), small: true }, { label: 'Vol +', act: () => nudge('vol', 1) }, { label: '💥 Estampido', act: () => $('bBoom').click(), span: 2 }], 4, 50);
+      { label: `Vol −  (${$('vol').value} %)`, act: () => nudge('vol', -1), small: true }, { label: 'Vol +', act: () => nudge('vol', 1) }, { label: '💥 Estampido', act: () => $('bBoom').click() }, { label: `Voz −  (${Math.round(voiceVol * 100)} %)`, act: () => { $('vVoice').value = Math.max(0, +$('vVoice').value - 10); $('vVoice').oninput(); vrMenuDirty = true; }, small: true }, { label: 'Voz +', act: () => { $('vVoice').value = Math.min(100, +$('vVoice').value + 10); $('vVoice').oninput(); vrMenuDirty = true; } }], 4, 50);
     sec('Parámetros de las naves (reinicia)');
     const P = [['Masa nave', 'pShipM'], ['Encendido', 'pShipH'], ['Masa booster', 'pBoostM'], ['Alt. nave', 'hShip'], ['Alt. booster', 'hBooster'], ['Ambos', 'delay']];
     const items = [];

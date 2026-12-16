@@ -20,7 +20,7 @@ Misiones: **Nave**, **Booster** (regreso desde 7 km, quemado 13 → 5 → 3 moto
 - Nube de condensación en cada extremo del vehículo al bajar de Mach 1 (1–2 s, latido aleatorio), solo con aire húmedo.
 - Estelas de condensación y nubes de choque según la humedad del aire: plenas bajo 2 km, decrecen hasta desaparecer a 8 km.
 - Vista por defecto: Prensa — Highway 4, con zoom automático suave: predominan los planos medios; abiertos (a veces con el suelo) y cerrados cortos (3–5 s); se pausa 15 s si se usa el zoom a mano.
-- Voz: avisos cortos en cada evento (estilo control de misión) y comentarios técnicos en los tramos tranquilos, sin pisar los eventos.
+- Voz: avisos cortos en cada evento (estilo control de misión) y comentarios técnicos en los tramos tranquilos, sin pisar los eventos. Volumen propio (35 % por defecto), más bajo que los motores.
 - Giro de la nave: primero encienden los Raptor y se inclinan los cardanes, después la nave rota suave (perfil de jerk acotado, ≈50°/s máx.) con un pequeño sobrepaso. Encendido por defecto a 700 m (rango real del giro: ~300 m a 2,4 km).
 - Naves sin transparencias con zoom grande: se dibujan (con la torre) en una pasada de profundidad precisa.
 - Segunda cámara de prensa a 4 km, girada 90° en sentido antihorario alrededor del sitio.

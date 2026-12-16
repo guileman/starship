@@ -1838,16 +1838,17 @@ function updateGimbals(dt) {
     // los cardanes se inclinan apenas encienden los motores (antes de que la nave empiece a rotar) y después siguen el par
     // necesario: empujan la cola para iniciar el giro y la frenan al final
     const ft = S.flipT, lead = 12 * sstep(0, 0.8, ft) * (1 - sstep(0.8, 2.0, ft));
-    tp = clamp(lead - (S.pAcc || 0) * 0.5, -14, 14);
+    // signo verificado con el par real (r × F respecto del CG): para levantar la nariz (pitch bajando) la tobera se inclina hacia -x local
+    tp = clamp(-lead + (S.pAcc || 0) * 0.5, -14, 14);
     ts = 1.2 * Math.sin(ft * 2.6); jit = 1.0;
-  } else if (S.phase === 2) { tp = clamp((S.pErr || 0) * 1.4, -9, 9); ts = clamp((S.sErr || 0) * 1.4, -9, 9); jit = 1.3; }
+  } else if (S.phase === 2) { tp = clamp((S.pErr || 0) * 1.4, -9, 9); ts = clamp(-(S.sErr || 0) * 1.4, -9, 9); jit = 1.3; }
   setGimbals(shipGim, tp, ts, dt, t, jit);
   // booster
   tp = 0; ts = 0; jit = 0;
   if (B && B.phase === 0) {
     const t2 = (B.y - B.ty - 1900) / Math.max(-B.vy, 1);
     if (t2 < 5) { jit = 3 * sstep(5, 3, t2); if (!chkB) { chkB = true; explain('b_check', 'b'); } }
-  } else if (B && B.phase < 3) { tp = clamp((B.pErr || 0) * 1.3, -10, 10); ts = clamp((B.sErr || 0) * 1.3, -10, 10); jit = 1.5; }
+  } else if (B && B.phase < 3) { tp = clamp((B.pErr || 0) * 1.3, -10, 10); ts = clamp(-(B.sErr || 0) * 1.3, -10, 10); jit = 1.5; }
   setGimbals(boosterGim, tp, ts, dt, t, jit);
 }
 
@@ -2270,7 +2271,7 @@ setTOD('tarde');
 restart(false);
 setView(8);
 renderer.setAnimationLoop(frame);
-window.__dbg = {
+window.__dbg = { gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
   get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, setOb, OB_MOUNT, caption, aimErr: () => { const k = focusVeh(), c = vehCenter(k); camera.getWorldPosition(camW); const d = c.clone().sub(camW).normalize(), f = new THREE.Vector3(); camera.getWorldDirection(f); return { k, errDeg: (Math.acos(Math.min(1, d.dot(f))) / DEG).toFixed(3), fov: camera.fov.toFixed(3), zoom: zoom.toFixed(1), follow: followMode, manual: (manualLookUntil - tWall).toFixed(1) }; }, shock: () => { triggerShock(shockS); triggerShock(shockB, booster.position.y); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,

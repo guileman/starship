@@ -85,9 +85,15 @@ const BSIM = (() => {
       const k = tilt > tmax ? Math.tan(tmax) / Math.tan(tilt) : 1;
       const dX = axN * k, dZ = azN * k;
       const pDes = Math.atan2(dX, Math.hypot(dY, dZ)) / DEG, sDes = Math.atan2(dZ, dY);
-      S.pErr = pDes - S.pitch; S.sErr = (sDes - S.side) / DEG;
-      const rl = 15 * dt;
-      S.pitch += clamp(pDes - S.pitch, -rl, rl); S.side += clamp(sDes - S.side, -rl * DEG, rl * DEG);
+      // actitud de segundo orden: el cardán da una aceleración angular acotada (≤ 5°/s²) y la velocidad de giro se limita a 8°/s,
+      // así el giro arranca y termina de a poco en vez de saltar (antes la velocidad angular cambiaba de golpe)
+      const eP = pDes - S.pitch, eS = (sDes - S.side) / DEG, AMAX = 5, RMAX = 8;
+      const wP = clamp(Math.sign(eP) * Math.sqrt(2 * AMAX * 0.7 * Math.abs(eP)), -RMAX, RMAX), wS = clamp(Math.sign(eS) * Math.sqrt(2 * AMAX * 0.7 * Math.abs(eS)), -RMAX, RMAX);
+      const aP = clamp((wP - (S.pRate || 0)) * 2.5, -AMAX, AMAX), aS = clamp((wS - (S.sRate || 0)) * 2.5, -AMAX, AMAX);
+      S.pRate = (S.pRate || 0) + aP * dt; S.sRate = (S.sRate || 0) + aS * dt;
+      S.pitch += S.pRate * dt; S.side += S.sRate * dt * DEG;
+      // el cardán se inclina en proporción a la aceleración angular que hace falta
+      S.pErr = aP / AMAX * 7; S.sErr = aS / AMAX * 7;
       const Treq = M * Math.hypot(dX, dY, dZ);
       if (S.phase === 1 && S.nEng === 13 && S.vy > vprof5(hh) - 3) { S.nEng = 5; S.events.push(['eng5', S.t]); }
       if (S.phase === 1 && S.nEng === 5 && S.vy > vprof3(hh) - 3) { S.phase = 2; S.nEng = 3; S.events.push(['eng3', S.t]); }

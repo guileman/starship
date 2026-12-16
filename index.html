@@ -1737,6 +1737,7 @@ function initAudio() {
     }
   }
   Object.assign(audio, { ctx, master, ship: voice(560), booster: voice(420), boomBuf: bb, boomBus, wg, ignBuf: ib });
+  setTimeout(() => { if (window.VOICE_CLIPS) Object.keys(window.VOICE_CLIPS).forEach(k => voiceBuf(k)); }, 300);   // audios listos de antemano
 }
 const camFwd = new THREE.Vector3();
 function updateVoice(v, thrSum, dist, srcPos, k = 1) {
@@ -1861,7 +1862,7 @@ function ttsClean(t) {
     .replace(/\bOLM\b/g, 'o ele eme').replace(/—/g, ',');
 }
 // ---- voz grabada (Piper "Daniela", es_AR): cada frase fija está embebida como Opus; si falta, se usa la voz del navegador
-const voiceBufs = {}; let voiceQueue = [], voicePlaying = null, voiceStart = 0, voiceVol = 0.35, voiceOut = null;   // la voz, más baja que los motores
+const voiceBufs = {}; let voiceGen = 0, voiceBusy = false, voiceQueue = [], voicePlaying = null, voiceStart = 0, voiceVol = 0.35, voiceOut = null;   // la voz, más baja que los motores
 function voiceBuf(key) {
   if (!audio.ctx || !window.VOICE_CLIPS || !window.VOICE_CLIPS[key]) return null;
   if (!voiceBufs[key]) {
@@ -1873,7 +1874,7 @@ function voiceBuf(key) {
 function radioCurve() { const n = 1024, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(x * 2.6) / Math.tanh(2.6); } return c; }
 let _rc = null;
 async function playVoiceClip(p) {
-  const buf = await p; if (!buf) return false;
+  const gen = voiceGen, buf = await p; if (!buf || gen !== voiceGen) return gen === voiceGen ? false : true;   // si se canceló mientras cargaba, no suena
   const ctx = audio.ctx, src = ctx.createBufferSource(); src.buffer = buf;
   const out = ctx.createGain(); out.gain.value = clamp(+$('vol').value / 100, 0, 1.5) * voiceVol; out.connect(ctx.destination); voiceOut = out;
   if (radioOn) {   // la voz misma pasa por "la radio": banda de teléfono, saturación y un poco más de presencia
@@ -1885,7 +1886,7 @@ async function playVoiceClip(p) {
     src.connect(hp).connect(pk).connect(pre).connect(ws).connect(lp).connect(out);
   } else src.connect(out);
   return new Promise(res => {
-    src.onended = () => { radioStop(false); voicePlaying = null; voiceIdleSince = tWall; res(true); nextVoice(); };
+    src.onended = () => { radioStop(false); voicePlaying = null; voiceBusy = false; voiceIdleSince = tWall; res(true); nextVoice(); };
     radioStart(); voicePlaying = src; voiceStart = audio.ctx.currentTime; src.start(audio.ctx.currentTime + (radioOn ? 0.22 : 0));
   });
 }
@@ -1909,7 +1910,7 @@ function sayComment(key) {
   return true;
 }
 function updateComments() {
-  if (!capsOn || !ttsOn || !audio.on || voicePlaying || voiceQueue.length || tWall - voiceIdleSince < 3 || paused) return;
+  if (!capsOn || !ttsOn || !audio.on || voiceBusy || voicePlaying || voiceQueue.length || tWall - voiceIdleSince < 3 || paused) return;
   const ts = Math.max(timeScale, 0.01), free = (simSec) => simSec / ts;     // segundos reales hasta el próximo evento
   if (B && B.phase === 0) {
     const tIgn = free((B.y - 3400) / Math.max(-B.vy, 1));
@@ -1923,15 +1924,20 @@ function updateComments() {
   }
   if (hasShip() && S.phase === 3 && sayComment('n4')) return;
 }
-function nextVoice() { if (voicePlaying || !voiceQueue.length) return; const it = voiceQueue.shift(); voiceIsComment = !!it.comment; playVoiceClip(it.p); }
+function nextVoice() {
+  // la voz queda ocupada desde que se pide el audio (antes de decodificarlo): así nunca arrancan dos a la vez
+  if (voiceBusy || voicePlaying || !voiceQueue.length) return;
+  const it = voiceQueue.shift(); voiceIsComment = !!it.comment; voiceBusy = true;
+  playVoiceClip(it.p).then(ok => { if (!ok) { voiceBusy = false; voiceIdleSince = tWall; nextVoice(); } });
+}
 // si hay un mensaje nuevo esperando, el que se lee se corta (como en la radio) después de 5 s, para no quedar atrasados
 function voiceTick() {
   if (voicePlaying && voiceQueue.length && audio.ctx && audio.ctx.currentTime - voiceStart > (voiceIsComment ? 0.4 : 2.5)) {
-    const src = voicePlaying; src.onended = null; try { src.stop(); } catch (e) {} voicePlaying = null; radioStop(false);
+    const src = voicePlaying; src.onended = null; try { src.stop(); } catch (e) {} voicePlaying = null; voiceBusy = false; radioStop(false);
     setTimeout(nextVoice, 350);
   }
 }
-function stopVoice() { voiceQueue = []; if (voicePlaying) { try { voicePlaying.onended = null; voicePlaying.stop(); } catch (e) {} voicePlaying = null; radioStop(true); } }
+function stopVoice() { voiceGen++; voiceQueue = []; voiceBusy = false; if (voicePlaying) { try { voicePlaying.onended = null; voicePlaying.stop(); } catch (e) {} voicePlaying = null; radioStop(true); } }
 function speak(phrase, comment = false) {
   if (!ttsOn || !audio.on) return;
   const key = ttsClean(phrase), p = voiceBuf(key);

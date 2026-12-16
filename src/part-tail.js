@@ -703,21 +703,22 @@ const histS = [], histB = [];
 const CATCH_TARGET = () => ({ x: SITE.x, y: CHOP_Y + RAIL_TOP - PIN_UNDER, z: SITE.z });
 // explicación de cada evento (cartel en pantalla y en VR)
 const EXPLAIN = {
-  s_start: ['Nave · caída panza abajo', 'Cae acostada y con los motores apagados: el aire la frena y los 4 flaps la estabilizan, como un paracaidista.'],
-  s_check: ['Nave · chequeo de cardanes', 'Segundos antes del encendido, los Raptor se mueven sobre sus cardanes para probar los actuadores.'],
-  ign: ['Nave · encendido y giro', 'Encienden los 3 Raptor de nivel del mar. El empuje vectorizado y los flaps la giran de horizontal a vertical en pocos segundos.'],
-  flipEnd: ['Nave · fin del giro', 'Ya vertical, con la cola abajo: frena con los motores y corrige la trayectoria hacia el pad.'],
-  eng2: ['Nave · corte a 2 motores', 'Más liviana y lenta, le sobra empuje: se apaga un Raptor.'],
-  eng1: ['Nave · un solo motor', 'El último tramo se hace con un Raptor, con el empuje justo para bajar suave.'],
-  touchdown: ['Nave · aterrizaje', 'Las patas tocan el suelo y se cortan los motores. El venteo de gases sigue unos segundos.'],
-  b_check: ['Booster · chequeo de cardanes', 'Antes del quemado, los motores centrales se mueven sobre sus cardanes para probar los actuadores.'],
-  ign13: ['Booster · encendido de 13 motores', 'Empieza el quemado de aterrizaje con los 13 Raptor centrales para frenar la caída.'],
-  eng5: ['Booster · corte a 5 motores', 'Se apagan 8 de los 13: siguen 5, frenando y apuntando hacia la torre.'],
-  eng3: ['Booster · 3 motores centrales', 'Aproximación final: los 3 centrales, con cardán, llevan al booster entre los brazos de la torre.'],
-  catch: ['Booster · captura', 'Los chopsticks lo atrapan por sus pernos de apoyo y se apagan los motores.'],
-  b_olm: ['Booster · sobre la mesa', 'Los brazos bajan el booster y lo apoyan en la mesa de lanzamiento (OLM).'],
+  s_start: ['Nave · caída panza abajo', 'Starship, de 50 m de alto y 9 m de diámetro, cae acostada con los motores apagados, ofreciendo todo el escudo térmico al aire para frenar al máximo. Los cuatro flaps, dos delanteros y dos traseros, se mueven por separado para mantener la actitud y dirigir la caída hacia el pad.'],
+  s_check: ['Nave · chequeo de cardanes', 'Segundos antes del encendido, los tres Raptor de nivel del mar se mueven sobre sus cardanes para comprobar los actuadores que después van a controlar el giro y el aterrizaje.'],
+  ign: ['Nave · encendido y giro', 'A unos 700 m de altura y cerca de 380 km/h encienden los tres Raptor de nivel del mar. Primero suben de empuje y sus toberas se inclinan; recién entonces ese empuje desviado hace rotar la nave de horizontal a vertical, en unos cuatro segundos. Los motores de vacío no se usan para aterrizar.'],
+  flipEnd: ['Nave · fin del giro', 'La nave pasa unos grados de la vertical y se endereza. Ya con la cola abajo, sigue un perfil de descenso: cuanto más cerca del suelo, más despacio baja, mientras los cardanes corrigen la deriva hacia el centro del pad.'],
+  eng2: ['Nave · corte a 2 motores', 'Ya perdió gran parte de la velocidad y es más liviana. Como un Raptor no puede bajar de alrededor del 40 % de empuje, con tres le sobraría fuerza: apaga uno y sigue con dos.'],
+  eng1: ['Nave · un solo motor', 'El tramo final se hace con un solo Raptor, regulando el empuje cerca de su mínimo, con el cardán ajustando la inclinación para llegar vertical sobre el centro del pad.'],
+  touchdown: ['Nave · aterrizaje', 'Toca el suelo a poco más de un metro por segundo. Las patas absorben el impacto, se cortan los motores y empieza el venteo de los tanques, que sigue unos segundos.'],
+  b_check: ['Booster · chequeo de cardanes', 'Antes del quemado de aterrizaje, los motores centrales del Super Heavy se mueven sobre sus cardanes para comprobar los actuadores.'],
+  ign13: ['Booster · encendido de 13 motores', 'El Super Heavy, de unos 71 m, cae cola abajo a casi una vez y media la velocidad del sonido. A unos 3 km enciende los 13 Raptor centrales, el central y el anillo intermedio; los 20 exteriores quedan apagados. El frenado es de varias g.'],
+  eng5: ['Booster · corte a 5 motores', 'Ya por debajo de la velocidad del sonido y con buena parte de la velocidad perdida, apaga 8 motores y sigue con 5, frenando y dirigiéndose hacia la torre.'],
+  eng3: ['Booster · 3 motores centrales', 'A unos 250 m quedan solo los tres motores centrales. Con sus cardanes llevan el booster entre los brazos de la torre y lo frenan casi hasta detenerlo en el aire.'],
+  catch: ['Booster · captura', 'Los chopsticks se cierran y el booster queda colgado de sus dos pernos de apoyo, cerca de la parte superior, llegando a poco más de un metro por segundo. Se cortan los motores.'],
+  b_olm: ['Booster · sobre la mesa', 'Los brazos bajan el booster por la torre y lo apoyan en la mesa de lanzamiento, la OLM, listo para ser revisado y volver a volar.'],
   boom: ['Estampido sónico', 'Al bajar de Mach 1, la onda de choque que acompañaba al vehículo se desprende y viaja hasta el suelo como un trueno doble.'],
 };
+
 const SAY = {"s_start": "La nave cae panza abajo, con los motores apagados.", "s_check": "La nave prueba sus cardanes antes del encendido.", "ign": "Encendido de la nave. Comienza el giro.", "flipEnd": "Fin del giro. La nave queda vertical y frena.", "eng2": "La nave apaga un motor. Quedan dos.", "eng1": "Queda un solo motor para el aterrizaje.", "touchdown": "La nave aterrizó.", "b_check": "El booster prueba sus cardanes antes del encendido.", "ign13": "Encendido del booster con trece motores.", "eng5": "El booster apaga ocho motores. Quedan cinco.", "eng3": "Quedan los tres motores centrales. Aproximación final a la torre.", "catch": "Captura. Los brazos de la torre atraparon al booster.", "b_olm": "El booster quedó apoyado en la mesa de lanzamiento."};
 let capsOn = true;
 const capsEl = document.getElementById('caps'), capList = [], pendingCaps = [];
@@ -753,7 +754,7 @@ function ttsClean(t) {
     .replace(/\bOLM\b/g, 'o ele eme').replace(/—/g, ',');
 }
 // ---- voz grabada (Piper "Daniela", es_AR): cada frase fija está embebida como Opus; si falta, se usa la voz del navegador
-const voiceBufs = {}; let voiceQueue = [], voicePlaying = null;
+const voiceBufs = {}; let voiceQueue = [], voicePlaying = null, voiceStart = 0;
 function voiceBuf(key) {
   if (!audio.ctx || !window.VOICE_CLIPS || !window.VOICE_CLIPS[key]) return null;
   if (!voiceBufs[key]) {
@@ -778,10 +779,17 @@ async function playVoiceClip(p) {
   } else src.connect(out);
   return new Promise(res => {
     src.onended = () => { radioStop(false); voicePlaying = null; res(true); nextVoice(); };
-    radioStart(); voicePlaying = src; src.start(audio.ctx.currentTime + (radioOn ? 0.22 : 0));
+    radioStart(); voicePlaying = src; voiceStart = audio.ctx.currentTime; src.start(audio.ctx.currentTime + (radioOn ? 0.22 : 0));
   });
 }
 function nextVoice() { if (voicePlaying || !voiceQueue.length) return; playVoiceClip(voiceQueue.shift()); }
+// si hay un mensaje nuevo esperando, el que se lee se corta (como en la radio) después de 5 s, para no quedar atrasados
+function voiceTick() {
+  if (voicePlaying && voiceQueue.length && audio.ctx && audio.ctx.currentTime - voiceStart > 5) {
+    const src = voicePlaying; src.onended = null; try { src.stop(); } catch (e) {} voicePlaying = null; radioStop(false);
+    setTimeout(nextVoice, 350);
+  }
+}
 function stopVoice() { voiceQueue = []; if (voicePlaying) { try { voicePlaying.onended = null; voicePlaying.stop(); } catch (e) {} voicePlaying = null; radioStop(true); } }
 function speak(phrase) {
   if (!ttsOn || !audio.on) return;
@@ -854,6 +862,7 @@ function soundCaption(what, d, delay) {
     text: `${what}: recorrió ${d >= 1000 ? fmt(d / 1000, 1) + ' km' : fmt(d) + ' m'} hasta «${VIEWS[viewIdx].name}» en ${fmt(delay, 1)} s (343 m/s). Lo viste antes de oírlo.` });
 }
 function updateCaps() {
+  voiceTick();
   for (let i = pendingCaps.length - 1; i >= 0; i--) if (tWall >= pendingCaps[i].at) { const c = pendingCaps.splice(i, 1)[0]; caption(c.title, c.text, c.kind, simT, c.say); }
   if (vrCapFade < 1) { vrCapFade = Math.min(1, vrCapFade + 0.05); capPanel.material.opacity = vrCapFade; }
 }

@@ -6,7 +6,7 @@ L = json.load(open('/tmp/phrases.json'))
 def say(t):
     t = t.replace('Llega el sonido .', 'Llega el sonido.')
     t = re.sub(r'\bbooster\b', 'búster', t, flags=re.I).replace('chopsticks', 'chópstiks').replace('(o ele eme)', ', o ele eme')
-    t = t.replace('Mach 1', 'Mach uno').replace('Raptor', 'Ráptor')
+    t = t.replace('Mach 1', 'Mach uno').replace('Raptor', 'Ráptor').replace('OLM', 'o ele eme').replace(' g.', ' ges.').replace('40 %', 'cuarenta por ciento')
     return t
 cfg = SynthesisConfig(length_scale=0.95)
 for i, p in enumerate(L):

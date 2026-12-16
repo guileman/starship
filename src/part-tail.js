@@ -1054,6 +1054,17 @@ function setSpeed(s) { timeScale = s; refreshUI(); vrMenuDirty = true; }
 function setPause(p) { paused = p; refreshUI(); vrMenuDirty = true; }
 function setFollow(f) { followMode = f; refreshUI(); vrMenuDirty = true; }
 mkBtns('missions', MISSIONS, setMission);
+{ // íconos de misión, del mismo estilo que los de las cámaras
+  const I = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const MI = {
+    ship: '<path d="M10 21V8c0-3 1-5 2-6 1 1 2 3 2 6v13z"/><path d="M10 7.5l-2.2 1.6v2.4l2.2-1M14 7.5l2.2 1.6v2.4l-2.2-1M10 17l-2.2 1.6V21H10M14 17l2.2 1.6V21H14"/>',
+    booster: '<rect x="9" y="3" width="6" height="16" rx=".5"/><path d="M9 5H7v2.2h2M15 5h2v2.2h-2M10.2 19l-.6 2.5M12 19v2.5M13.8 19l.6 2.5"/>',
+    both: '<path d="M4 21V9c0-2.6.85-4.3 1.8-5.2.95.9 1.8 2.6 1.8 5.2v12z"/><rect x="14" y="4.5" width="5" height="16.5" rx=".5"/><path d="M14 6.5h-1.6v1.8H14M19 6.5h1.6v1.8H19"/>',
+  };
+  [...$('missions').children].forEach(b => { b.dataset.name = 'Misión: ' + MISSION_NAMES[b.dataset.k]; b.innerHTML = I(MI[b.dataset.k]); });
+  $('bRestart').innerHTML = I('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 3.5v4.5H15"/>'); $('bRestart').dataset.name = 'Reiniciar (R)'; $('bRestart').removeAttribute('title');
+  $('bNear').innerHTML = I('<path d="M5 5.5l9 6.5-9 6.5z"/><path d="M17.5 5.5v13"/>'); $('bNear').removeAttribute('title');
+}
 mkBtns('speeds', SPEEDS.map(s => [s, '×' + String(s).replace('.', ',')]), k => setSpeed(+k));
 mkBtns('follows', FOLLOWS, setFollow);
 mkBtns('tods', Object.entries(TODS).map(([k, t]) => [k, t.name]), setTOD);
@@ -1093,7 +1104,7 @@ function refreshUI() {
   on('missions', k => k === mission); on('speeds', k => +k === timeScale); on('follows', k => k === followMode);
   on('tods', k => k === todKey); on('cloudsSel', k => +k === CLOUDS.amount); on('views', k => +k === viewIdx); on('resos', k => k === resoK);
   $('bPause').textContent = paused ? '▶ Seguir' : '⏸ Pausa'; $('bPause').classList.toggle('on', paused);
-  $('bNear').textContent = mission === 'ship' ? '⏭ Cerca del giro' : '⏭ Cerca del encendido';
+  $('bNear').dataset.name = (mission === 'ship' ? 'Saltar cerca del giro' : 'Saltar cerca del encendido') + ' (G)';
   $('tSatOn').classList.toggle('on', SAT.on && SAT.ok); $('tSatOff').classList.toggle('on', !(SAT.on && SAT.ok)); if (SAT.loading) $('tSatOn').textContent = 'Descargando…'; else $('tSatOn').textContent = 'Foto satelital';
 }
 $('bRestart').onclick = () => restart(false);
@@ -1765,8 +1776,9 @@ function renderPipDesktop() {
     const floor = sxH0 + 10 + n * (H + GAP) + 2;
     $('hud').style.maxHeight = Math.max(120, innerHeight - floor - 24) + 'px';
     const mb = $('missionBar'); mb.style.bottom = Math.round(sxH0 + 8) + 'px'; mb.style.display = renderer.xr.isPresenting ? 'none' : '';
-    // escritorio: la barra de misión va abajo a la derecha, sobre la telemetría, fuera del centro de la imagen
-    if (compact) { mb.style.left = mb.style.right = mb.style.transform = ''; } else { mb.style.left = 'auto'; mb.style.right = '12px'; mb.style.transform = 'none'; }
+    // íconos de misión: bloque aparte, justo debajo de los íconos de cámaras (sigue a las cámaras si se abre el menú)
+    { const vr = $('views').getBoundingClientRect(); mb.style.bottom = 'auto'; mb.style.left = 'auto'; mb.style.transform = 'none';
+      mb.style.top = Math.round(vr.bottom + (compact ? 6 : 10)) + 'px'; mb.style.right = Math.round(innerWidth - vr.right) + 'px'; }
     // mensajes arriba a la izquierda: debajo de la telemetría (o del botón VR) y por encima de las ventanas de cámara
     if (!compact) {
       const cp = $('caps'), vb = document.getElementById('VRButton');

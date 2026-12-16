@@ -96,12 +96,21 @@
   #VRButton { left: 12px !important; top: 50px !important; z-index: 3 !important; padding: 8px 12px !important; font-size: 11px !important; letter-spacing: .08em; }
   #hud { z-index: 4; }
   #caps.narrow { }
-  #missionBar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 200px; display: flex; align-items: center; gap: 4px; padding: 4px; background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.22); border-radius: 3px; backdrop-filter: blur(4px); z-index: 4; }
-  #missionBar #missions { display: flex; gap: 4px; }
-  #missionBar button { height: 30px; padding: 0 12px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: #fff; font: 500 11px system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s, color .15s; }
-  #missionBar button:hover { border-color: rgba(255,255,255,.6); }
-  #missionBar button.on { background: #fff; color: #000; }
-  #missionBar .sep { width: 1px; height: 20px; background: rgba(255,255,255,.3); margin: 0 4px; }
+  /* bloque aparte de íconos de misión (nave / booster / ambos / reiniciar / saltar), debajo de las cámaras; la posición la fija el JS */
+  #missionBar { position: fixed; right: 12px; top: 420px; display: grid; grid-template-columns: repeat(2, 42px); gap: 5px; z-index: 4; padding-top: 9px; border-top: 1px solid rgba(255,255,255,.35); }
+  #missionBar #missions { display: contents; }
+  #missionBar .sep { display: none; }
+  #missionBar button { position: relative; width: 42px; height: 42px; border-radius: 3px; border: 1px solid rgba(255,255,255,.28); background: rgba(0,0,0,.55); color: #fff; cursor: pointer; padding: 0; display: grid; place-items: center; backdrop-filter: blur(4px); transition: background .15s, border-color .15s; }
+  #missionBar button svg { display: block; }
+  #missionBar button:hover { border-color: rgba(255,255,255,.8); background: rgba(20,20,20,.75); }
+  #missionBar button.on { background: #fff; color: #000; border-color: #fff; }
+  #missionBar button::after { content: attr(data-name); position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; background: rgba(0,0,0,.85); border: 1px solid rgba(255,255,255,.25); color: #fff; font: 500 11px system-ui; letter-spacing: .1em; text-transform: uppercase; padding: 5px 9px; border-radius: 3px; opacity: 0; pointer-events: none; transition: opacity .15s; }
+  #missionBar button:hover::after { opacity: 1; }
+  body.compact #missionBar { grid-template-columns: repeat(3, 30px); gap: 3px; padding-top: 5px; }
+  body.compact #missionBar button { width: 30px; height: 30px; }
+  body.compact #missionBar button svg { width: 17px; height: 17px; }
+  body.compact #missionBar button::after { display: none; }
+  body.compact.menu-open #missionBar { display: none !important; }
   /* ---------- modo celular ---------- */
   body.compact #caps, body.compact #brand, body.compact #hud, body.compact #VRButton { display: none !important; }
   body.compact #sx { width: min(96%, 190vh); }
@@ -109,10 +118,6 @@
   body.compact #obw { left: 6px; border-radius: 4px; }
   body.compact #pip b { font-size: 8.5px; top: 3px; left: 5px; } body.compact #pip span { font-size: 8px; padding: 6px 5px 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; } body.compact #pip em { font-size: 13px; top: 1px; right: 4px; }
   body.compact #obw b { font-size: 8.5px; top: 3px; left: 5px; } body.compact #obw span { font-size: 8px; padding: 6px 5px 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; } body.compact #obw em { font-size: 13px; top: 1px; right: 4px; }
-  body.compact #missionBar { top: 6px; bottom: auto !important; padding: 2px; gap: 2px; }
-  body.compact #missionBar #missions { gap: 2px; }
-  body.compact #missionBar button { height: 26px; padding: 0 8px; font-size: 9.5px; letter-spacing: .08em; }
-  body.compact #missionBar .sep { height: 14px; margin: 0 2px; }
   body.compact #side { top: 6px; right: 6px; max-height: calc(100% - 12px); z-index: 6; width: min(290px, 46vw); background: rgba(10,12,16,.94); }
   body.compact.menu-open #missionBar { display: none !important; }
   body.compact #side.closed { min-width: 0; width: auto; padding: 7px 10px; background: var(--bg); }
@@ -124,8 +129,6 @@
   body.compact #views button sup { font-size: 6px; top: 1px; left: 2px; } body.compact #views button sub { font-size: 7px; right: 2px; bottom: 0; }
   body.compact #views button::after { display: none; }
   @media (max-width: 600px) {
-    body.compact #missionBar { top: auto; bottom: calc(14.4vw + 10px) !important; flex-wrap: wrap; justify-content: center; width: max-content; max-width: calc(100vw - 12px); }
-    body.compact #missionBar button { padding: 0 7px; font-size: 9px; letter-spacing: .05em; }
   }
   body.compact #satCredit { font-size: 8px !important; right: 6px !important; bottom: 2px !important; }
   body.compact #toast { top: 40px; font-size: 12px; }
@@ -2171,6 +2174,17 @@ function setSpeed(s) { timeScale = s; refreshUI(); vrMenuDirty = true; }
 function setPause(p) { paused = p; refreshUI(); vrMenuDirty = true; }
 function setFollow(f) { followMode = f; refreshUI(); vrMenuDirty = true; }
 mkBtns('missions', MISSIONS, setMission);
+{ // íconos de misión, del mismo estilo que los de las cámaras
+  const I = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const MI = {
+    ship: '<path d="M10 21V8c0-3 1-5 2-6 1 1 2 3 2 6v13z"/><path d="M10 7.5l-2.2 1.6v2.4l2.2-1M14 7.5l2.2 1.6v2.4l-2.2-1M10 17l-2.2 1.6V21H10M14 17l2.2 1.6V21H14"/>',
+    booster: '<rect x="9" y="3" width="6" height="16" rx=".5"/><path d="M9 5H7v2.2h2M15 5h2v2.2h-2M10.2 19l-.6 2.5M12 19v2.5M13.8 19l.6 2.5"/>',
+    both: '<path d="M4 21V9c0-2.6.85-4.3 1.8-5.2.95.9 1.8 2.6 1.8 5.2v12z"/><rect x="14" y="4.5" width="5" height="16.5" rx=".5"/><path d="M14 6.5h-1.6v1.8H14M19 6.5h1.6v1.8H19"/>',
+  };
+  [...$('missions').children].forEach(b => { b.dataset.name = 'Misión: ' + MISSION_NAMES[b.dataset.k]; b.innerHTML = I(MI[b.dataset.k]); });
+  $('bRestart').innerHTML = I('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 3.5v4.5H15"/>'); $('bRestart').dataset.name = 'Reiniciar (R)'; $('bRestart').removeAttribute('title');
+  $('bNear').innerHTML = I('<path d="M5 5.5l9 6.5-9 6.5z"/><path d="M17.5 5.5v13"/>'); $('bNear').removeAttribute('title');
+}
 mkBtns('speeds', SPEEDS.map(s => [s, '×' + String(s).replace('.', ',')]), k => setSpeed(+k));
 mkBtns('follows', FOLLOWS, setFollow);
 mkBtns('tods', Object.entries(TODS).map(([k, t]) => [k, t.name]), setTOD);
@@ -2210,7 +2224,7 @@ function refreshUI() {
   on('missions', k => k === mission); on('speeds', k => +k === timeScale); on('follows', k => k === followMode);
   on('tods', k => k === todKey); on('cloudsSel', k => +k === CLOUDS.amount); on('views', k => +k === viewIdx); on('resos', k => k === resoK);
   $('bPause').textContent = paused ? '▶ Seguir' : '⏸ Pausa'; $('bPause').classList.toggle('on', paused);
-  $('bNear').textContent = mission === 'ship' ? '⏭ Cerca del giro' : '⏭ Cerca del encendido';
+  $('bNear').dataset.name = (mission === 'ship' ? 'Saltar cerca del giro' : 'Saltar cerca del encendido') + ' (G)';
   $('tSatOn').classList.toggle('on', SAT.on && SAT.ok); $('tSatOff').classList.toggle('on', !(SAT.on && SAT.ok)); if (SAT.loading) $('tSatOn').textContent = 'Descargando…'; else $('tSatOn').textContent = 'Foto satelital';
 }
 $('bRestart').onclick = () => restart(false);
@@ -2882,8 +2896,9 @@ function renderPipDesktop() {
     const floor = sxH0 + 10 + n * (H + GAP) + 2;
     $('hud').style.maxHeight = Math.max(120, innerHeight - floor - 24) + 'px';
     const mb = $('missionBar'); mb.style.bottom = Math.round(sxH0 + 8) + 'px'; mb.style.display = renderer.xr.isPresenting ? 'none' : '';
-    // escritorio: la barra de misión va abajo a la derecha, sobre la telemetría, fuera del centro de la imagen
-    if (compact) { mb.style.left = mb.style.right = mb.style.transform = ''; } else { mb.style.left = 'auto'; mb.style.right = '12px'; mb.style.transform = 'none'; }
+    // íconos de misión: bloque aparte, justo debajo de los íconos de cámaras (sigue a las cámaras si se abre el menú)
+    { const vr = $('views').getBoundingClientRect(); mb.style.bottom = 'auto'; mb.style.left = 'auto'; mb.style.transform = 'none';
+      mb.style.top = Math.round(vr.bottom + (compact ? 6 : 10)) + 'px'; mb.style.right = Math.round(innerWidth - vr.right) + 'px'; }
     // mensajes arriba a la izquierda: debajo de la telemetría (o del botón VR) y por encima de las ventanas de cámara
     if (!compact) {
       const cp = $('caps'), vb = document.getElementById('VRButton');

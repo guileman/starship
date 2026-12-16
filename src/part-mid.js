@@ -44,7 +44,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
 // ---------------------------------------------------------------- cielo, sol y entorno
-const sky = new Sky(); sky.scale.setScalar(45000);
+const sky = new Sky(); sky.scale.setScalar(45000); sky.renderOrder = -20;
 const su = sky.material.uniforms;
 su.turbidity.value = 5.5; su.rayleigh.value = 1.4; su.mieCoefficient.value = 0.005; su.mieDirectionalG.value = 0.8;
 const sunDir = new THREE.Vector3().setFromSphericalCoords(1, (90 - 32) * DEG, 290 * DEG);
@@ -223,6 +223,9 @@ const water = new THREE.Mesh(new THREE.PlaneGeometry(800000, 800000), new THREE.
 water.material.normalMap.colorSpace = THREE.NoColorSpace;
 water.material.normalMap.repeat.set(6000, 6000); water.material.normalMap.anisotropy = 4;
 water.rotation.x = -Math.PI / 2; water.position.y = -1.2;
+// el mar se pinta primero y sin escribir profundidad: la tierra (cercana o lejana) siempre queda encima.
+// Así, visto desde muy alto, no hay pelea de profundidad entre el mar y la tierra baja de la costa (triángulos azules que parpadean).
+water.material.depthWrite = false; water.renderOrder = -10;
 // Máscara de tierra: el agua no se dibuja donde el terreno está por encima del nivel del mar.
 // Evita que el océano "pinche" a través de la tierra por falta de precisión de profundidad vista desde lo alto.
 {

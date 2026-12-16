@@ -1285,11 +1285,11 @@ const satU = { uSat: { value: 0 }, uSatOrigin: { value: new THREE.Vector2() }, u
 function patchSatMaterial(mat, extra = '', after = '', far = false) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, satU);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSatW;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSatW = (modelMatrix * vec4(transformed, 1.0)).xz;' + (far ? '\nvSea = aSea;' : ''));
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSatW; varying float vSatY;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSatW = (modelMatrix * vec4(transformed, 1.0)).xz; vSatY = (modelMatrix * vec4(transformed, 1.0)).y;' + (far ? '\nvSea = aSea;' : ''));
     if (far) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSea; varying float vSea;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec2 vSatW; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2, uL3, uL4, uWMask; uniform vec4 uB0, uB1, uB2, uB3, uB4;${far ? ' varying float vSea;' : ''}
+varying vec2 vSatW; varying float vSatY; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2, uL3, uL4, uWMask; uniform vec4 uB0, uB1, uB2, uB3, uB4;${far ? ' varying float vSea;' : ''}
 float satW(vec2 uv){ vec2 d = min(uv, 1.0 - uv); return smoothstep(0.0, 0.08, min(d.x, d.y)); }
 vec2 satUV(vec2 en, vec4 B){ return vec2((en.x - B.x) / (B.y - B.x), (en.y - B.z) / (B.w - B.z)); }`)
       .replace('#include <map_fragment>', `${extra}
@@ -1314,7 +1314,8 @@ if (uSat > 0.5) {
 // con foto: donde la máscara dice agua, el terreno no se dibuja (queda solo el mar; sin peleas de profundidad con el plano de agua)
 satU.uWMask = { value: WMASK.tex };
 patchSatMaterial(terrain.material, `if (uSat > 0.5) { vec2 mq = vec2((vSatW.x - (${WMASK.X0}.0)) / ${WMASK.X1 - WMASK.X0}.0, (vSatW.y - (${WMASK.Z0}.0)) / ${WMASK.Z1 - WMASK.Z0}.0);
-  if (mq.x > 0.0 && mq.x < 1.0 && mq.y > 0.0 && mq.y < 1.0 && texture2D(uWMask, mq).r < 0.5) discard; }`);
+  if (mq.x > 0.0 && mq.x < 1.0 && mq.y > 0.0 && mq.y < 1.0 && texture2D(uWMask, mq).r < 0.5) discard; }
+else if (vSatY < -1.2) discard;   // fondo marino: no se dibuja (el mar ya está pintado debajo)`);
 // la parte mar adentro de la tierra lejana no existe sin foto
 if (farStrips[0]) patchSatMaterial(farStrips[0].material, 'if (abs(vSatW.x - 450.0) < 8900.0 && abs(vSatW.y + 150.0) < 8900.0) discard;\nif (uSat < 0.5 && vSea > 0.001) discard;',
   // tierra lejana: donde la foto muestra agua, se descarta y se ve el mar de abajo

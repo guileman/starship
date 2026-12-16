@@ -59,11 +59,11 @@
   input[type=file] { display: none; }
   #sx { position: fixed; left: 0; bottom: 0; width: 100%; max-width: 1600px; left: 50%; transform: translateX(-50%); pointer-events: none; }
   /* mensajes estilo subtítulo: abajo, sobre la barra de misión, sin caja oscura; el último bien legible y los anteriores atenuados */
-  #caps { position: fixed; left: 50%; bottom: 250px; transform: translateX(-50%); width: min(600px, 43vw); display: flex; flex-direction: column; gap: 4px; pointer-events: none; z-index: 4; text-align: center; }
-  #caps .cap { background: linear-gradient(90deg, transparent, rgba(0,0,0,.22) 18%, rgba(0,0,0,.22) 82%, transparent); border-radius: 4px; padding: 3px 14px; font-size: 13.5px; line-height: 1.38; color: #f2f5f8; text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 6px rgba(0,0,0,.7); transition: opacity .6s ease, transform .6s ease, max-height .6s ease, padding .6s ease, margin .6s ease, filter .6s ease; overflow: hidden; }
+  #caps { position: fixed; left: 12px; top: 100px; width: 340px; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; pointer-events: none; z-index: 4; text-align: left; overflow: hidden; }
+  #caps .cap { background: linear-gradient(90deg, rgba(0,0,0,.26), rgba(0,0,0,.18) 70%, transparent); border-radius: 4px; padding: 4px 10px; font-size: 13px; line-height: 1.38; color: #f2f5f8; text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 6px rgba(0,0,0,.7); transition: opacity .6s ease, transform .6s ease, max-height .6s ease, padding .6s ease, margin .6s ease, filter .6s ease; overflow: hidden; }
   #caps .cap:not(:last-child) { filter: opacity(.5); font-size: 12px; }
   #caps .cap.gone { opacity: 0 !important; max-height: 0 !important; padding-top: 0; padding-bottom: 0; margin-bottom: -6px; }
-  #caps .cap b { display: inline; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; margin-right: 6px; }
+  #caps .cap b { display: block; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; margin: 0 0 1px; }
   #caps .cap b { color: var(--acc); } #caps .cap.b b { color: var(--acc2); } #caps .cap.snd b { color: #f2d14b; } #caps .cap.info b { color: #c3cad4; }
   #caps .cap i { font-style: normal; color: #b9c2cd; font-family: ui-monospace, monospace; font-size: 11.5px; margin-right: 6px; }
   #pip { position: fixed; left: 12px; width: 340px; height: 191px; border: 1px solid rgba(255,255,255,.35); border-radius: 6px; box-shadow: 0 2px 12px rgba(0,0,0,.5); cursor: pointer; z-index: 3; display: none; }
@@ -95,7 +95,7 @@
   #brand .s { font: 500 9px system-ui; letter-spacing: .3em; opacity: .7; border-left: 1px solid rgba(255,255,255,.5); padding-left: 10px; }
   #VRButton { left: 12px !important; top: 50px !important; z-index: 3 !important; padding: 8px 12px !important; font-size: 11px !important; letter-spacing: .08em; }
   #hud { z-index: 4; }
-  #caps.narrow { left: calc(50% - 40px); width: min(480px, 36vw); }
+  #caps.narrow { }
   #missionBar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 200px; display: flex; align-items: center; gap: 4px; padding: 4px; background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.22); border-radius: 3px; backdrop-filter: blur(4px); z-index: 4; }
   #missionBar #missions { display: flex; gap: 4px; }
   #missionBar button { height: 30px; padding: 0 12px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: #fff; font: 500 11px system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s, color .15s; }

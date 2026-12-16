@@ -1764,7 +1764,18 @@ function renderPipDesktop() {
   { const sxH0 = $('sx').style.display === 'none' ? 0 : $('sx').getBoundingClientRect().height;   // la telemetría detallada no tapa las ventanas
     const floor = sxH0 + 10 + n * (H + GAP) + 2;
     $('hud').style.maxHeight = Math.max(120, innerHeight - floor - 24) + 'px';
-    const mb = $('missionBar'); mb.style.bottom = Math.round(sxH0 + 8) + 'px'; mb.style.display = renderer.xr.isPresenting ? 'none' : ''; }
+    const mb = $('missionBar'); mb.style.bottom = Math.round(sxH0 + 8) + 'px'; mb.style.display = renderer.xr.isPresenting ? 'none' : '';
+    // escritorio: la barra de misión va abajo a la derecha, sobre la telemetría, fuera del centro de la imagen
+    if (compact) { mb.style.left = mb.style.right = mb.style.transform = ''; } else { mb.style.left = 'auto'; mb.style.right = '12px'; mb.style.transform = 'none'; }
+    // mensajes arriba a la izquierda: debajo de la telemetría (o del botón VR) y por encima de las ventanas de cámara
+    if (!compact) {
+      const cp = $('caps'), vb = document.getElementById('VRButton');
+      const top = Math.max($('hud').getBoundingClientRect().bottom, vb ? vb.getBoundingClientRect().bottom : 0) + 8;
+      const pipTop = innerHeight - floor + 2;
+      const room = n ? pipTop - 8 - top : innerHeight - sxH0 - 20 - top;
+      if (room >= 110) { cp.style.left = '12px'; cp.style.top = Math.round(top) + 'px'; cp.style.maxHeight = room + 'px'; cp.style.width = W + 'px'; }
+      else { cp.style.left = (12 + W + 12) + 'px'; cp.style.top = Math.round(pipTop) + 'px'; cp.style.maxHeight = Math.max(110, innerHeight - sxH0 - 20 - pipTop) + 'px'; cp.style.width = Math.min(W, 340) + 'px'; }   // pantalla baja: al costado de las ventanas
+    } }
   const sxH = $('sx').getBoundingClientRect().height, PX = compact ? 6 : 12;
   // persecución arriba y onboard debajo (en celular, desde arriba hacia abajo)
   let slot = 0;

@@ -538,7 +538,8 @@ function makeShockCloud(obj, ends, R) {
   return sc;
 }
 const shockS = makeShockCloud(ship, [SHIP_Y_OFF + 4, SHIP_Y_OFF + 44], 8.5), shockB = makeShockCloud(booster, [4, 64], 8.5);
-function triggerShock(sc, h = 0) { const hum = humidityAt(h); if (hum < 0.05) return; sc.active = true; sc.hum = hum; sc.t = 0; sc.dur = 1 + Math.random(); for (const e of sc.ends) { e.gain = (0.75 + Math.random() * 0.5) * (0.35 + 0.65 * hum); e.grp.visible = true; } }
+// en aire húmedo (abajo) la nube es densa; arriba, con aire seco y frío, igual se ve un velo más tenue (cristales de hielo)
+function triggerShock(sc, h = 0) { const hum = humidityAt(h); sc.active = true; sc.hum = hum; sc.t = 0; sc.dur = 1.2 + Math.random() * 0.8; for (const e of sc.ends) { e.gain = (0.85 + Math.random() * 0.4) * (0.6 + 0.4 * hum); e.grp.visible = true; } }
 function stopShock(sc) { sc.active = false; for (const e of sc.ends) e.grp.visible = false; }
 function updateShock(sc, dt) {
   if (!sc.active) return;
@@ -681,7 +682,7 @@ function playBoom(src, label, hVeh = 0) {
   pendingBooms.push({ at: tWall + delay, amp: clamp(5000 / (d + 1500), 0.6, 2.2) });
   eventsLog.push([simT, `${label}: estampido sónico a ${fmt(hVeh / 1000, 1)} km (llega en ${fmt(delay, 1)} s)`]);
   if (label !== 'Prueba') { const e = EXPLAIN.boom, hum = humidityAt(hVeh);
-    const nube = hum >= 0.05 ? ' Ahora se ve una nube de condensación en cada extremo.' : ` A ${fmt(hVeh / 1000, 1)} km el aire es demasiado seco: no se forma nube de condensación.`;
+    const nube = hum >= 0.05 ? ' Ahora se ve una nube de condensación en cada extremo.' : ` A ${fmt(hVeh / 1000, 1)} km el aire es seco y frío: la nube de condensación en cada extremo es más tenue.`;
     caption(label + ' · ' + e[0], e[1] + nube + (delay > 0.4 ? ` Llegará a esta cámara en ${fmt(delay, 1)} s.` : ''), label === 'Booster' ? 'b' : 's', simT, `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}.`); }
   soundCaption(label === 'Prueba' ? 'Estampido de prueba' : `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}`, d, delay);
   if (!audio.ctx) return;
@@ -786,25 +787,25 @@ async function playVoiceClip(p) {
 }
 // ---- comentarios técnicos: salen en los tramos tranquilos (caídas largas, después de aterrizar), nunca encima de un evento
 const COMMENTS = {
-  n1: 'Comentario técnico. Starship mide 50 metros de alto y 9 de diámetro. Cae acostada, ofreciendo todo el escudo térmico al aire para frenar al máximo, y los cuatro flaps, dos delanteros y dos traseros, se mueven por separado para mantener la actitud y dirigir la caída hacia el pad.',
-  n2: 'Comentario técnico. A unos 700 metros de altura encenderá los tres Raptor de nivel del mar. Primero suben de empuje y se inclinan sus toberas; recién entonces ese empuje desviado hace rotar la nave hasta quedar vertical, en unos cuatro segundos. Los motores de vacío no se usan para aterrizar.',
-  n3: 'Comentario técnico. Un Raptor no puede bajar de alrededor del 40 % de empuje. Por eso, a medida que la nave frena y se aliviana, va apagando motores: de tres pasa a dos y termina con uno solo, cerca de su empuje mínimo.',
-  n4: 'Comentario técnico. La nave tocó el suelo a poco más de un metro por segundo. Ahora ventea los gases de los tanques para bajar la presión de forma segura.',
-  b1: 'Comentario técnico. El Super Heavy mide unos 71 metros y vuelve cola abajo a casi una vez y media la velocidad del sonido. Para frenar encenderá los 13 motores centrales, el central y el anillo intermedio; los 20 exteriores quedan apagados.',
-  b2: 'Comentario técnico. En la aproximación final quedan solo los tres motores centrales. Con sus cardanes llevan al booster entre los brazos de la torre, que lo atrapan por dos pernos cerca de la parte superior.',
-  b3: 'Comentario técnico. Ahora los brazos bajan el booster por la torre hasta la mesa de lanzamiento, donde queda listo para ser revisado y volver a volar.',
+  n1: 'Starship mide 50 metros de alto y 9 de diámetro. Cae acostada, ofreciendo todo el escudo térmico al aire para frenar al máximo, y los cuatro flaps, dos delanteros y dos traseros, se mueven por separado para mantener la actitud y dirigir la caída hacia el pad.',
+  n2: 'A unos 700 metros de altura encenderá los tres Raptor de nivel del mar. Primero suben de empuje y se inclinan sus toberas; recién entonces ese empuje desviado hace rotar la nave hasta quedar vertical, en unos cuatro segundos. Los motores de vacío no se usan para aterrizar.',
+  n3: 'Un Raptor no puede bajar de alrededor del 40 % de empuje. Por eso, a medida que la nave frena y se aliviana, va apagando motores: de tres pasa a dos y termina con uno solo, cerca de su empuje mínimo.',
+  n4: 'La nave tocó el suelo a poco más de un metro por segundo. Ahora ventea los gases de los tanques para bajar la presión de forma segura.',
+  b1: 'El Super Heavy mide unos 71 metros y vuelve cola abajo a casi una vez y media la velocidad del sonido. Para frenar encenderá los 13 motores centrales, el central y el anillo intermedio; los 20 exteriores quedan apagados.',
+  b2: 'En la aproximación final quedan solo los tres motores centrales. Con sus cardanes llevan al booster entre los brazos de la torre, que lo atrapan por dos pernos cerca de la parte superior.',
+  b3: 'Ahora los brazos bajan el booster por la torre hasta la mesa de lanzamiento, donde queda listo para ser revisado y volver a volar.',
 };
 const COMMENT_SEC = { n1: 16, n2: 17, n3: 12, n4: 8, b1: 15, b2: 11, b3: 9 };
 let commentsDone = new Set(), voiceIdleSince = 0, voiceIsComment = false;
 function sayComment(key) {
   if (commentsDone.has(key)) return false;
   commentsDone.add(key);
-  const txt = COMMENTS[key].replace('Comentario técnico. ', '');
-  caption('Comentario técnico', txt, 'info', simT, COMMENTS[key], true);
+  const txt = COMMENTS[key];
+  caption(key[0] === 'b' ? 'Booster' : 'Nave', txt, 'info', simT, txt, true);
   return true;
 }
 function updateComments() {
-  if (!capsOn || !ttsOn || !audio.on || voiceBusy || voicePlaying || voiceQueue.length || tWall - voiceIdleSince < 3 || paused) return;
+  if (!capsOn || !ttsOn || !audio.on || !audio.ctx || (TTS && TTS.speaking) || voiceBusy || voicePlaying || voiceQueue.length || tWall - voiceIdleSince < 3 || paused) return;
   const ts = Math.max(timeScale, 0.01), free = (simSec) => simSec / ts;     // segundos reales hasta el próximo evento
   if (B && B.phase === 0) {
     const tIgn = free((B.y - 3400) / Math.max(-B.vy, 1));
@@ -1130,8 +1131,13 @@ function updateAutoZoom(dtw) {
   const v = VIEWS[viewIdx];
   if (!v.press || !autoZoomOn || renderer.xr.isPresenting || tWall < manualZoomUntil || !(hasShip() && shipStarted || B)) { azActive = false; return; }
   if (!azActive) { azActive = true; azLog = Math.log(zoom); azShot = 'close'; pickShot(); }
-  if (tWall > azNext) pickShot();
-  const k = focusVeh(), tgt = vehCenter(k); camera.getWorldPosition(camW);
+  const kf = focusVeh(), mF = kf === 'ship' ? prevMachS : prevMachB, scF = kf === 'ship' ? shockS : shockB;
+  // poco antes de bajar de Mach 1 (y mientras dura la nube) la prensa cierra el plano para que se vea la nube de condensación
+  if (scF.active || (mF >= 1 && mF < 1.12 && !(kf === 'ship' ? shipBoomDone : boomDone))) {
+    if (azShot !== 'shock') { azShot = 'shock'; azRnd = 0.34; azGround = false; }
+    azNext = tWall + 2.5;
+  } else if (tWall > azNext) pickShot();
+  const k = kf, tgt = vehCenter(k); camera.getWorldPosition(camW);
   const d = camW.distanceTo(tgt), objH = k === 'ship' ? 50 : 71;
   let want = clamp(Math.tan(BASE_FOV / 2 * DEG) * 2 * d * azRnd / objH, 1, ZMAX);
   if (azGround) {   // que entre el suelo: el campo vertical debe llegar debajo del horizonte

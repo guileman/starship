@@ -681,7 +681,7 @@ function playBoom(src, label, hVeh = 0) {
   eventsLog.push([simT, `${label}: estampido sónico a ${fmt(hVeh / 1000, 1)} km (llega en ${fmt(delay, 1)} s)`]);
   if (label !== 'Prueba') { const e = EXPLAIN.boom, hum = humidityAt(hVeh);
     const nube = hum >= 0.05 ? ' Ahora se ve una nube de condensación en cada extremo.' : ` A ${fmt(hVeh / 1000, 1)} km el aire es demasiado seco: no se forma nube de condensación.`;
-    caption(label + ' · ' + e[0], e[1] + nube + (delay > 0.4 ? ` Llegará a esta cámara en ${fmt(delay, 1)} s.` : ''), label === 'Booster' ? 'b' : 's', simT, `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}. ${e[1]}`); }
+    caption(label + ' · ' + e[0], e[1] + nube + (delay > 0.4 ? ` Llegará a esta cámara en ${fmt(delay, 1)} s.` : ''), label === 'Booster' ? 'b' : 's', simT, `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}.`); }
   soundCaption(label === 'Prueba' ? 'Estampido de prueba' : `Estampido sónico de${label === 'Nave' ? ' la nave' : 'l booster'}`, d, delay);
   if (!audio.ctx) return;
   const s = audio.ctx.createBufferSource(); s.buffer = audio.boomBuf;
@@ -703,26 +703,27 @@ const histS = [], histB = [];
 const CATCH_TARGET = () => ({ x: SITE.x, y: CHOP_Y + RAIL_TOP - PIN_UNDER, z: SITE.z });
 // explicación de cada evento (cartel en pantalla y en VR)
 const EXPLAIN = {
-  s_start: ['Nave · caída panza abajo', 'Starship, de 50 m de alto y 9 m de diámetro, cae acostada con los motores apagados, ofreciendo todo el escudo térmico al aire para frenar al máximo. Los cuatro flaps, dos delanteros y dos traseros, se mueven por separado para mantener la actitud y dirigir la caída hacia el pad.'],
-  s_check: ['Nave · chequeo de cardanes', 'Segundos antes del encendido, los tres Raptor de nivel del mar se mueven sobre sus cardanes para comprobar los actuadores que después van a controlar el giro y el aterrizaje.'],
-  ign: ['Nave · encendido y giro', 'A unos 700 m de altura y cerca de 380 km/h encienden los tres Raptor de nivel del mar. Primero suben de empuje y sus toberas se inclinan; recién entonces ese empuje desviado hace rotar la nave de horizontal a vertical, en unos cuatro segundos. Los motores de vacío no se usan para aterrizar.'],
-  flipEnd: ['Nave · fin del giro', 'La nave pasa unos grados de la vertical y se endereza. Ya con la cola abajo, sigue un perfil de descenso: cuanto más cerca del suelo, más despacio baja, mientras los cardanes corrigen la deriva hacia el centro del pad.'],
-  eng2: ['Nave · corte a 2 motores', 'Ya perdió gran parte de la velocidad y es más liviana. Como un Raptor no puede bajar de alrededor del 40 % de empuje, con tres le sobraría fuerza: apaga uno y sigue con dos.'],
-  eng1: ['Nave · un solo motor', 'El tramo final se hace con un solo Raptor, regulando el empuje cerca de su mínimo, con el cardán ajustando la inclinación para llegar vertical sobre el centro del pad.'],
-  touchdown: ['Nave · aterrizaje', 'Toca el suelo a poco más de un metro por segundo. Las patas absorben el impacto, se cortan los motores y empieza el venteo de los tanques, que sigue unos segundos.'],
-  b_check: ['Booster · chequeo de cardanes', 'Antes del quemado de aterrizaje, los motores centrales del Super Heavy se mueven sobre sus cardanes para comprobar los actuadores.'],
-  ign13: ['Booster · encendido de 13 motores', 'El Super Heavy, de unos 71 m, cae cola abajo a casi una vez y media la velocidad del sonido. A unos 3 km enciende los 13 Raptor centrales, el central y el anillo intermedio; los 20 exteriores quedan apagados. El frenado es de varias g.'],
-  eng5: ['Booster · corte a 5 motores', 'Ya por debajo de la velocidad del sonido y con buena parte de la velocidad perdida, apaga 8 motores y sigue con 5, frenando y dirigiéndose hacia la torre.'],
-  eng3: ['Booster · 3 motores centrales', 'A unos 250 m quedan solo los tres motores centrales. Con sus cardanes llevan el booster entre los brazos de la torre y lo frenan casi hasta detenerlo en el aire.'],
-  catch: ['Booster · captura', 'Los chopsticks se cierran y el booster queda colgado de sus dos pernos de apoyo, cerca de la parte superior, llegando a poco más de un metro por segundo. Se cortan los motores.'],
-  b_olm: ['Booster · sobre la mesa', 'Los brazos bajan el booster por la torre y lo apoyan en la mesa de lanzamiento, la OLM, listo para ser revisado y volver a volar.'],
+  s_start: ['Nave · caída panza abajo', 'Cae acostada, con los motores apagados, frenada por el aire y guiada por los cuatro flaps.'],
+  s_check: ['Nave · chequeo de cardanes', 'Los Raptor se mueven sobre sus cardanes para probar los actuadores antes del encendido.'],
+  ign: ['Nave · encendido y giro', 'A unos 700 m encienden los tres Raptor de nivel del mar; las toberas se inclinan y recién entonces la nave empieza a rotar.'],
+  flipEnd: ['Nave · fin del giro', 'Vertical y cola abajo: frena con los motores y corrige la trayectoria hacia el centro del pad.'],
+  eng2: ['Nave · corte a 2 motores', 'Con menos peso y velocidad le sobra empuje: apaga un Raptor.'],
+  eng1: ['Nave · un solo motor', 'El tramo final, con un solo Raptor cerca de su empuje mínimo.'],
+  touchdown: ['Nave · aterrizaje', 'Toca el suelo a poco más de 1 m/s y se cortan los motores.'],
+  b_check: ['Booster · chequeo de cardanes', 'Los motores centrales prueban sus cardanes antes del quemado de aterrizaje.'],
+  ign13: ['Booster · encendido de 13 motores', 'A unos 3 km encienden los 13 motores centrales; los 20 exteriores quedan apagados.'],
+  eng5: ['Booster · corte a 5 motores', 'Ya por debajo de la velocidad del sonido, apaga 8 motores y sigue con 5 hacia la torre.'],
+  eng3: ['Booster · 3 motores centrales', 'A unos 250 m quedan los tres centrales para entrar entre los brazos de la torre.'],
+  catch: ['Booster · captura', 'Los chopsticks lo atrapan por sus dos pernos de apoyo y se cortan los motores.'],
+  b_olm: ['Booster · sobre la mesa', 'Los brazos lo bajan por la torre y lo apoyan en la mesa de lanzamiento (OLM).'],
   boom: ['Estampido sónico', 'Al bajar de Mach 1, la onda de choque que acompañaba al vehículo se desprende y viaja hasta el suelo como un trueno doble.'],
 };
 
-const SAY = {"s_start": "La nave cae panza abajo, con los motores apagados.", "s_check": "La nave prueba sus cardanes antes del encendido.", "ign": "Encendido de la nave. Comienza el giro.", "flipEnd": "Fin del giro. La nave queda vertical y frena.", "eng2": "La nave apaga un motor. Quedan dos.", "eng1": "Queda un solo motor para el aterrizaje.", "touchdown": "La nave aterrizó.", "b_check": "El booster prueba sus cardanes antes del encendido.", "ign13": "Encendido del booster con trece motores.", "eng5": "El booster apaga ocho motores. Quedan cinco.", "eng3": "Quedan los tres motores centrales. Aproximación final a la torre.", "catch": "Captura. Los brazos de la torre atraparon al booster.", "b_olm": "El booster quedó apoyado en la mesa de lanzamiento."};
+
+const SAY = {"s_start": "Nave en caída libre, panza abajo.", "s_check": "Chequeo de cardanes de la nave.", "ign": "Encendido de los Ráptor. Comienza el giro.", "flipEnd": "Fin del giro. Nave vertical.", "eng2": "Corte de un motor. Quedan dos.", "eng1": "Un solo Ráptor para el aterrizaje.", "touchdown": "Aterrizaje confirmado.", "b_check": "Chequeo de cardanes del booster.", "ign13": "Encendido del booster. Trece motores.", "eng5": "Corte a cinco motores.", "eng3": "Tres motores centrales. Aproximación a la torre.", "catch": "Captura confirmada.", "b_olm": "Booster sobre la mesa de lanzamiento."};
 let capsOn = true;
 const capsEl = document.getElementById('caps'), capList = [], pendingCaps = [];
-function caption(title, text, kind = 's', t = simT, say = null) {
+function caption(title, text, kind = 's', t = simT, say = null, comment = false) {
   if (!capsOn) return;
   // se apilan hacia abajo; quedan visibles los últimos 3 y el más viejo se desvanece cuando entra uno nuevo
   const d = document.createElement('div'); d.className = 'cap ' + kind; d.style.opacity = 0; d.style.transform = 'translateY(8px)';
@@ -735,7 +736,7 @@ function caption(title, text, kind = 's', t = simT, say = null) {
     setTimeout(() => el.remove(), 800);
   }
   vrCapsDirty = true;
-  speak(say || title + '. ' + text);
+  speak(say || title + '. ' + text, comment);
 }
 let vrCapFade = 1, frameN = 0, mainHag = 0;
 // ---- voz (texto a voz del navegador)
@@ -778,25 +779,59 @@ async function playVoiceClip(p) {
     src.connect(hp).connect(pk).connect(pre).connect(ws).connect(lp).connect(out);
   } else src.connect(out);
   return new Promise(res => {
-    src.onended = () => { radioStop(false); voicePlaying = null; res(true); nextVoice(); };
+    src.onended = () => { radioStop(false); voicePlaying = null; voiceIdleSince = tWall; res(true); nextVoice(); };
     radioStart(); voicePlaying = src; voiceStart = audio.ctx.currentTime; src.start(audio.ctx.currentTime + (radioOn ? 0.22 : 0));
   });
 }
-function nextVoice() { if (voicePlaying || !voiceQueue.length) return; playVoiceClip(voiceQueue.shift()); }
+// ---- comentarios técnicos: salen en los tramos tranquilos (caídas largas, después de aterrizar), nunca encima de un evento
+const COMMENTS = {
+  n1: 'Comentario técnico. Starship mide 50 metros de alto y 9 de diámetro. Cae acostada, ofreciendo todo el escudo térmico al aire para frenar al máximo, y los cuatro flaps, dos delanteros y dos traseros, se mueven por separado para mantener la actitud y dirigir la caída hacia el pad.',
+  n2: 'Comentario técnico. A unos 700 metros de altura encenderá los tres Raptor de nivel del mar. Primero suben de empuje y se inclinan sus toberas; recién entonces ese empuje desviado hace rotar la nave hasta quedar vertical, en unos cuatro segundos. Los motores de vacío no se usan para aterrizar.',
+  n3: 'Comentario técnico. Un Raptor no puede bajar de alrededor del 40 % de empuje. Por eso, a medida que la nave frena y se aliviana, va apagando motores: de tres pasa a dos y termina con uno solo, cerca de su empuje mínimo.',
+  n4: 'Comentario técnico. La nave tocó el suelo a poco más de un metro por segundo. Ahora ventea los gases de los tanques para bajar la presión de forma segura.',
+  b1: 'Comentario técnico. El Super Heavy mide unos 71 metros y vuelve cola abajo a casi una vez y media la velocidad del sonido. Para frenar encenderá los 13 motores centrales, el central y el anillo intermedio; los 20 exteriores quedan apagados.',
+  b2: 'Comentario técnico. En la aproximación final quedan solo los tres motores centrales. Con sus cardanes llevan al booster entre los brazos de la torre, que lo atrapan por dos pernos cerca de la parte superior.',
+  b3: 'Comentario técnico. Ahora los brazos bajan el booster por la torre hasta la mesa de lanzamiento, donde queda listo para ser revisado y volver a volar.',
+};
+const COMMENT_SEC = { n1: 16, n2: 17, n3: 12, n4: 8, b1: 15, b2: 11, b3: 9 };
+let commentsDone = new Set(), voiceIdleSince = 0, voiceIsComment = false;
+function sayComment(key) {
+  if (commentsDone.has(key)) return false;
+  commentsDone.add(key);
+  const txt = COMMENTS[key].replace('Comentario técnico. ', '');
+  caption('Comentario técnico', txt, 'info', simT, COMMENTS[key], true);
+  return true;
+}
+function updateComments() {
+  if (!capsOn || !ttsOn || !audio.on || voicePlaying || voiceQueue.length || tWall - voiceIdleSince < 3 || paused) return;
+  const ts = Math.max(timeScale, 0.01), free = (simSec) => simSec / ts;     // segundos reales hasta el próximo evento
+  if (B && B.phase === 0) {
+    const tIgn = free((B.y - 3400) / Math.max(-B.vy, 1));
+    if (tIgn > COMMENT_SEC.b1 + 2 && sayComment('b1')) return;
+  }
+  if (B && B.phase > 0 && B.phase < 3 && (B.nEng || 0) === 5 && B.y > 1500 && sayComment('b2')) return;
+  if (B && B.phase === 3 && boosterSub < 2 && sayComment('b3')) return;
+  if (hasShip() && shipStarted && S.phase === 0) {
+    const tIgn = free((S.y - SIM_CFG.hIgn) / Math.max(-S.vy, 1));
+    for (const k of ['n1', 'n2', 'n3']) if (!commentsDone.has(k) && tIgn > COMMENT_SEC[k] + 3) { sayComment(k); return; }
+  }
+  if (hasShip() && S.phase === 3 && sayComment('n4')) return;
+}
+function nextVoice() { if (voicePlaying || !voiceQueue.length) return; const it = voiceQueue.shift(); voiceIsComment = !!it.comment; playVoiceClip(it.p); }
 // si hay un mensaje nuevo esperando, el que se lee se corta (como en la radio) después de 5 s, para no quedar atrasados
 function voiceTick() {
-  if (voicePlaying && voiceQueue.length && audio.ctx && audio.ctx.currentTime - voiceStart > 5) {
+  if (voicePlaying && voiceQueue.length && audio.ctx && audio.ctx.currentTime - voiceStart > (voiceIsComment ? 0.4 : 2.5)) {
     const src = voicePlaying; src.onended = null; try { src.stop(); } catch (e) {} voicePlaying = null; radioStop(false);
     setTimeout(nextVoice, 350);
   }
 }
 function stopVoice() { voiceQueue = []; if (voicePlaying) { try { voicePlaying.onended = null; voicePlaying.stop(); } catch (e) {} voicePlaying = null; radioStop(true); } }
-function speak(phrase) {
+function speak(phrase, comment = false) {
   if (!ttsOn || !audio.on) return;
   const key = ttsClean(phrase), p = voiceBuf(key);
   if (p) {
     if (voiceQueue.length >= 1) voiceQueue = [];          // si se acumulan (tiempo acelerado), se descarta lo viejo
-    voiceQueue.push(p); nextVoice(); return;
+    voiceQueue.push({ p, comment }); nextVoice(); return;
   }
   if (!TTS) return;
   try {
@@ -852,17 +887,16 @@ function radioStop(silent) {
 }
 function setRadio(on) { radioOn = on; $('tRadio').classList.toggle('on', on); if (!on) radioStop(true); vrMenuDirty = true; }
 function setVoice(on) { ttsOn = on; $('tVoice').classList.toggle('on', on); if (!on) { stopVoice(); if (TTS) { TTS.cancel(); radioStop(true); } } vrMenuDirty = true; }
-function explain(key, kind, t) { const e = EXPLAIN[key]; if (e) caption(e[0], e[1], kind, t, e[0] + '. ' + e[1]); }   // la voz lee el mensaje completo (estos textos no llevan datos de la cámara)
+function explain(key, kind, t) { const e = EXPLAIN[key]; if (e) caption(e[0], e[1], kind, t, SAY[key]); }   // en los eventos, la voz da un aviso corto (como el control de misión)
 // el sonido llega a la cámara con el retardo de la distancia: aviso cuando efectivamente se escucha
 function soundCaption(what, d, delay) {
   if (!audio.delayOn || delay < 0.4) return;
-  const say = 'Llega el sonido ' + (/estampido/i.test(what) ? 'del estampido' : /booster/.test(what) ? 'del encendido del booster' : /nave/.test(what) ? 'del encendido de la nave' : '') +
-    '. Viajó por el aire desde el vehículo hasta esta cámara, por eso lo viste antes de oírlo.';
+  const say = /estampido/i.test(what) ? 'Llega el sonido del estampido.' : /booster/.test(what) ? 'Llega el sonido del encendido del booster.' : /nave/.test(what) ? 'Llega el sonido del encendido de la nave.' : 'Llega el sonido.';
   pendingCaps.push({ at: tWall + delay, title: '🔊 Llega el sonido', kind: 'snd', say,
     text: `${what}: recorrió ${d >= 1000 ? fmt(d / 1000, 1) + ' km' : fmt(d) + ' m'} hasta «${VIEWS[viewIdx].name}» en ${fmt(delay, 1)} s (343 m/s). Lo viste antes de oírlo.` });
 }
 function updateCaps() {
-  voiceTick();
+  voiceTick(); updateComments();
   for (let i = pendingCaps.length - 1; i >= 0; i--) if (tWall >= pendingCaps[i].at) { const c = pendingCaps.splice(i, 1)[0]; caption(c.title, c.text, c.kind, simT, c.say); }
   if (vrCapFade < 1) { vrCapFade = Math.min(1, vrCapFade + 0.05); capPanel.material.opacity = vrCapFade; }
 }
@@ -874,7 +908,7 @@ const hasBooster = () => mission !== 'ship';
 function restart(near) {
   ensureTune(); prevMachS = prevMachB = 0; prevEngS = prevEngB = 0;
   stopShock(shockS); stopShock(shockB); simT = 0; shipStarted = false; boomDone = false; shipBoomDone = !!near; pendingBooms.length = 0; eventsLog.length = 0; histS.length = histB.length = 0;
-  evS.n = 0; evB.n = 0; pendingCaps.length = 0; capList.forEach(c => c.el.remove()); capList.length = 0; vrCapsDirty = true; chkS = chkB = false; stopVoice();
+  evS.n = 0; evB.n = 0; pendingCaps.length = 0; capList.forEach(c => c.el.remove()); capList.length = 0; vrCapsDirty = true; chkS = chkB = false; stopVoice(); commentsDone = new Set(); voiceIdleSince = tWall;
   S = SIM.create(hShip0);
   if (near && mission === 'ship') S = SIM.nearFlip({}, 2400, hShip0);
   B = hasBooster() ? BSIM.create(CATCH_TARGET(), hBooster0) : null;
@@ -1080,10 +1114,11 @@ function applyZoomAuto(z) {
 let azShot = 'wide', azGround = false;
 function pickShot() {
   const r = Math.random();
-  azShot = azShot === 'close' ? (r < 0.6 ? 'wide' : 'medium') : (r < 0.45 ? 'wide' : r < 0.78 ? 'medium' : 'close');
-  if (azShot === 'wide') { azRnd = 0.035 + Math.random() * 0.05; azGround = Math.random() < 0.6; azNext = tWall + 10 + Math.random() * 8; }
-  else if (azShot === 'medium') { azRnd = 0.1 + Math.random() * 0.08; azGround = false; azNext = tWall + 6 + Math.random() * 5; }
-  else { azRnd = 0.25 + Math.random() * 0.2; azGround = false; azNext = tWall + 3 + Math.random() * 2.5; }
+  // predominan los planos medios; abiertos un poco más cerrados que antes; cerrados cortos y nunca dos seguidos
+  azShot = azShot === 'close' ? (r < 0.55 ? 'medium' : 'wide') : (r < 0.3 ? 'wide' : r < 0.75 ? 'medium' : 'close');
+  if (azShot === 'wide') { azRnd = 0.08 + Math.random() * 0.06; azGround = Math.random() < 0.35; azNext = tWall + 8 + Math.random() * 6; }
+  else if (azShot === 'medium') { azRnd = 0.17 + Math.random() * 0.1; azGround = false; azNext = tWall + 7 + Math.random() * 6; }
+  else { azRnd = 0.32 + Math.random() * 0.16; azGround = false; azNext = tWall + 3 + Math.random() * 2.5; }
 }
 function updateAutoZoom(dtw) {
   const v = VIEWS[viewIdx];
@@ -1096,7 +1131,7 @@ function updateAutoZoom(dtw) {
   if (azGround) {   // que entre el suelo: el campo vertical debe llegar debajo del horizonte
     const el = Math.atan2(tgt.y - camW.y, Math.hypot(tgt.x - camW.x, tgt.z - camW.z));
     const half = Math.atan(Math.tan(BASE_FOV / 2 * DEG) * innerHeight / Math.max(innerWidth, innerHeight));
-    want = Math.min(want, Math.tan(half) / Math.tan(Math.min(el + 0.012, 1.2)));
+    want = Math.max(want / 2.5, Math.min(want, Math.tan(half) / Math.tan(Math.min(el + 0.012, 1.2))));
   }
   want = clamp(want, 1, ZMAX);
   const dl = (Math.log(want) - azLog) * (1 - Math.exp(-dtw / 3));          // suave: constante de tiempo de 3 s
@@ -1745,7 +1780,7 @@ function drawVrCaps() {
     const c = list[i]; g.font = '30px system-ui'; const lines = wrap(c.text, 1480).slice(0, 2);
     const h = 58 + lines.length * 38 + 14; y -= h + 8; if (y < 0) break;
     g.fillStyle = 'rgba(8,10,14,.86)'; g.beginPath(); g.roundRect(0, y, 1600, h, 14); g.fill();
-    g.fillStyle = c.kind === 'b' ? '#4fb3ff' : c.kind === 'snd' ? '#f2d14b' : '#ff7a2f'; g.fillRect(0, y, 10, h);
+    g.fillStyle = c.kind === 'b' ? '#4fb3ff' : c.kind === 'snd' ? '#f2d14b' : c.kind === 'info' ? '#9aa4b2' : '#ff7a2f'; g.fillRect(0, y, 10, h);
     g.fillStyle = '#fff'; g.font = '600 32px system-ui'; g.fillText(c.title.toUpperCase(), 34, y + 44);
     g.fillStyle = '#dfe5ec'; g.font = '30px system-ui'; lines.forEach((ln, k) => g.fillText(ln, 34, y + 90 + k * 38));
   }
@@ -1981,11 +2016,13 @@ function frame() {
       // centro real del vehículo (sigue su actitud: acostado o vertical) y anticipo según su velocidad para que no quede atrasado
       const st = fv === 'ship' ? S : B, kGain = clamp(4 * Math.sqrt(zoom), 4, 30);
       const tp = vehCenter(fv);
-      if (st) tp.add(_vc2.set(st.vx || 0, st.vy || 0, st.vz || 0).multiplyScalar(1 / kGain));
+      // anticipo exacto del filtro cuadro a cuadro (a = fracción que corrige por cuadro): atraso = dt·(1−a)/a
+      const a0 = Math.min(1, dtw * kGain), lead = a0 >= 1 ? 0 : dtw * (1 - a0) / a0;
+      if (st && !(paused || timeScale === 0)) tp.add(_vc2.set(st.vx || 0, st.vy || 0, st.vz || 0).multiplyScalar(lead * timeScale));
       const tx = tp.x - camW.x, ty = tp.y - camW.y, tz = tp.z - camW.z;
       const yaw = Math.atan2(-tx, -tz), pit = Math.atan2(ty, Math.hypot(tx, tz));
       let dy = yaw - lookYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-      const a = Math.min(1, dtw * kGain);
+      const a = a0;
       lookYaw += dy * a; lookPitch += (pit - lookPitch) * a;
     }
     const sk = Math.min(audio.shake, 2) * 0.006 / Math.sqrt(zoom);
@@ -2227,7 +2264,7 @@ restart(false);
 setView(8);
 renderer.setAnimationLoop(frame);
 window.__dbg = {
-  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, setOb, OB_MOUNT, caption, shock: () => { triggerShock(shockS); triggerShock(shockB, booster.position.y); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
+  get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, setOb, OB_MOUNT, caption, aimErr: () => { const k = focusVeh(), c = vehCenter(k); camera.getWorldPosition(camW); const d = c.clone().sub(camW).normalize(), f = new THREE.Vector3(); camera.getWorldDirection(f); return { k, errDeg: (Math.acos(Math.min(1, d.dot(f))) / DEG).toFixed(3), fov: camera.fov.toFixed(3), zoom: zoom.toFixed(1), follow: followMode, manual: (manualLookUntil - tWall).toFixed(1) }; }, shock: () => { triggerShock(shockS); triggerShock(shockB, booster.position.y); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
 };

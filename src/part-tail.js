@@ -992,7 +992,7 @@ function restart(near) {
   if (mission === 'ship') { shipStarted = true; if (!near) explain('s_start', 's'); }
   else if (mission === 'both' && simT >= shipDelay) { shipStarted = true; S = SIM.create(hShip0); while (S.t < simT - shipDelay) SIM.step(S, 1 / 60); }
   boosterSub = 0; ventB = 0; ventS = 0;
-  clearParticles(); clearTrail(); clearFire(); flS.bursts.length = flB.bursts.length = 0; scorch = 0; legExt = 0;
+  clearParticles(); clearTrail(); clearFire(); for (const f of flaps) f.sm = undefined; flS.bursts.length = flB.bursts.length = 0; scorch = 0; legExt = 0;
   chop.car.position.y = hasBooster() ? CHOP_Y : CHOP_REST;
   chop.set(hasBooster() ? 24 : 0);
   ship.visible = hasShip() && shipStarted;
@@ -1757,9 +1757,17 @@ obEl.onclick = (e) => { if (e.target.id === 'obX') { setOb(false); return; } pip
 function placeObCam() {
   const k = pipVeh(), obj = k === 'ship' ? ship : booster, m = OB_MOUNT[k];
   obj.updateMatrixWorld();
-  obCam.position.copy(obj.localToWorld(_ob1.set(...m.p)));
-  const tgt = obj.localToWorld(_ob2.set(...m.t));
-  _ob3.set(...m.out).transformDirection(obj.matrixWorld); obCam.up.copy(_ob3);           // el casco queda abajo del cuadro
+  const ff = k === 'ship' ? flaps.find(f => f.fwd && f.sign > 0) : null;
+  if (ff) {
+    // nave: cámara montada sobre el alerón delantero (se mueve con él), mirando hacia popa a lo largo del casco, como la del vuelo 15
+    obCam.position.copy(ff.piv.localToWorld(_ob1.set(-1.3, 1.0, ff.sign * 2.6)));
+    var tgt = obj.localToWorld(_ob2.set(1.5, SHIP_Y_OFF + 2, ff.sign * 11));
+    _ob3.set(-1, 0, 0.35).normalize().transformDirection(obj.matrixWorld); obCam.up.copy(_ob3);
+  } else {
+    obCam.position.copy(obj.localToWorld(_ob1.set(...m.p)));
+    var tgt = obj.localToWorld(_ob2.set(...m.t));
+    _ob3.set(...m.out).transformDirection(obj.matrixWorld); obCam.up.copy(_ob3);           // el casco queda abajo del cuadro
+  }
   obCam.lookAt(tgt);
   const st = k === 'ship' ? S : B, eng = st ? (st.nEng || 0) : 0;
   const vib = (eng > 0 ? 0.004 + eng * 0.0008 : 0.0015) + Math.min(audio.shake || 0, 2) * 0.004;   // vibración: más con motores encendidos
@@ -2019,8 +2027,12 @@ function frame() {
   flapTime += dt;
   for (const f of flaps) {
     let a;
-    if (S.phase === 0) a = (f.fwd ? 12 : 4) + Math.sin(flapTime * (f.fwd ? 2.1 : 2.6) + (f.sign > 0 ? 0 : 1.3)) * 6 + (f.fwd ? -S.flap : S.flap) * 4;
-    else if (S.phase === 1) a = lerp(f.fwd ? 12 : 4, 60, sstep(1.3, 4.6, S.flipT));
+    if (S.phase === 0) {
+      // correcciones suaves y espaciadas: poca amplitud y movimiento lento (antes oscilaban rápido)
+      const tgtA = (f.fwd ? 12 : 4) + (Math.sin(flapTime * (f.fwd ? 0.42 : 0.53) + (f.sign > 0 ? 0 : 1.3)) * 2 + Math.sin(flapTime * 0.17 + (f.fwd ? 0.7 : 2.1)) * 1.5) * sstep(0.2, 0.8, Math.sin(flapTime * 0.11 + f.sign) * 0.5 + 0.5) + (f.fwd ? -S.flap : S.flap) * 2.5;
+      f.sm = f.sm === undefined ? tgtA : f.sm + (tgtA - f.sm) * Math.min(1, dt * 0.8); a = f.sm;
+    }
+    else if (S.phase === 1) a = lerp(f.sm ?? (f.fwd ? 12 : 4), 60, sstep(1.3, 4.6, S.flipT));
     else a = 60;
     f.piv.rotation.y = -f.sign * a * DEG;
   }
@@ -2042,8 +2054,9 @@ function frame() {
   if (S.phase === 3 && dt > 0 && fxVent && ship.visible) {
     ventS += dt; let n = Math.floor(Math.max(0, 1 - ventS / 90) * 40 * dt + Math.random());
     while (n-- > 0) {
-      const y = S.y + SHIP_Y_OFF + (Math.random() < 0.5 ? 18 + Math.random() * 4 : 40 + Math.random() * 5), a = Math.random() < 0.5 ? 0.3 : 3.5;
-      spawn(S.x + Math.cos(a) * 4.7, y, S.z + Math.sin(a) * 4.7, Math.cos(a) * (4 + Math.random() * 4), Math.random() * 1.5, Math.sin(a) * (4 + Math.random() * 4), 3 + Math.random() * 3, 0.8, 6 + Math.random() * 4, 0.95, 0.96, 0.98, 1);
+      // el venteo sale por la zona de los motores (faldón), hacia los costados
+      const y = S.y + SHIP_Y_OFF + 0.5 + Math.random() * 2.5, a = Math.random() * 6.283, r = 2.5 + Math.random() * 1.8;
+      spawn(S.x + Math.cos(a) * r, y, S.z + Math.sin(a) * r, Math.cos(a) * (5 + Math.random() * 5), -0.5 + Math.random() * 1.5, Math.sin(a) * (5 + Math.random() * 5), 3 + Math.random() * 3, 0.9, 6 + Math.random() * 4, 0.95, 0.96, 0.98, 1);
     }
   }
 
@@ -2112,11 +2125,6 @@ function frame() {
     { const mB = B && B.phase < 3 && booster.visible ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0;
       if (mB > 0 && B.nEng === 0) emitBoosterTrail([B.vx, B.vy, B.vz], mB, dt);
       heatGlow.material.opacity = B && B.nEng === 0 && B.phase < 3 ? 0.9 * sstep(1.7, 2.8, mB) * (0.85 + 0.15 * Math.random()) : 0; }
-    // venteo de la nave: chorro fino por el costado de popa durante la caída; ya en tierra/brazos, por la base
-    if (shipStarted && ship.visible) {
-      if (S.phase === 0 && S.nEng === 0) emitVent(ship, _p.set(-1.5, SHIP_Y_OFF + 9, 4.4), _d.set(-0.3, 0.1, 1), 9, [S.vx, S.vy, S.vz], 45, 0.7, 5, 3.5, 0.45, dt);
-      else if (S.phase >= 3) { ventT += dt; const r = 34 * Math.max(0, 1 - ventT / 120); if (r > 0) emitVent(ship, _p.set(0, SHIP_Y_OFF + 6, 4.6), _d.set(0.15, 0.05, 1), 14, [0, 0, 0], r, 0.8, 7, 3, 0.55, dt); }
-    }
   }
   updateShock(shockS, dt); updateShock(shockB, dt);
   if (dt > 0) { updateParticles(dt); updateTrail(dt); }

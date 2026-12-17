@@ -82,8 +82,13 @@ const BSIM = (() => {
       const ay = Math.max(G + ff + 2.2 * (vd - S.vy), 0.3);
       // guiado terminal de energía mínima: llegar al punto con velocidad horizontal nula
       const ex = S.tx - S.x, ez = S.tz - S.z;
-      const tgo = Math.max(tgoProf(hh), 2.0);
-      let ax = 6 * ex / (tgo * tgo) - 4 * S.vx / tgo, az = 6 * ez / (tgo * tgo) - 4 * S.vz / tgo;
+      // con 13/5 motores: llegar justo sobre el punto de captura (sin velocidad horizontal) al empezar la aproximación final;
+      // ya en la final (3 motores): mantenerse en la vertical del punto y bajar derecho entre los brazos, sin acercarse a la torre de costado
+      let ax, az;
+      if (S.phase === 1) {
+        const tgo = Math.max(2 * Math.max(hh - H1, 0) / (Math.abs(S.vy) + 27), 2.0);
+        ax = 6 * ex / (tgo * tgo) - 4 * S.vx / tgo; az = 6 * ez / (tgo * tgo) - 4 * S.vz / tgo;
+      } else { ax = 0.35 * ex - 1.2 * S.vx; az = 0.35 * ez - 1.2 * S.vz; }
       const hlim = 4 + 18 * clamp((hh - 150) / 400, 0, 1);   // con 13 motores hay empuje de sobra para matar la velocidad horizontal de la llegada inclinada
       const am = Math.hypot(ax, az);
       if (am > hlim) { ax *= hlim / am; az *= hlim / am; }
@@ -102,7 +107,9 @@ const BSIM = (() => {
       S.pRate = (S.pRate || 0) + aP * dt; S.sRate = (S.sRate || 0) + aS * dt;
       S.pitch += S.pRate * dt; S.side += S.sRate * dt * DEG;
       // el cardán se inclina en proporción a la aceleración angular que hace falta
-      S.pErr = aP / AMAX * 7; S.sErr = aS / AMAX * 7;
+      // el cardán desvía el empuje hasta ±12° respecto del eje: la fuerza lateral responde rápido aunque el cuerpo gire despacio
+      { const dl = Math.hypot(dX, dY, dZ) || 1; S.tdir = [dX / dl, dY / dl, dZ / dl]; }
+      S.pErr = clamp(eP, -10, 10) * 0.7; S.sErr = clamp(eS, -10, 10) * 0.7;
       const Treq = M * Math.hypot(dX, dY, dZ);
       // 13 motores para el frenado fuerte, 5 cuando ya bajó a ~400 km/h, y los 3 centrales para la aproximación final a los brazos
       if (S.phase === 1 && S.nEng === 13 && S.vy > -110) { S.nEng = 5; S.events.push(['eng5', S.t]); }
@@ -119,7 +126,15 @@ const BSIM = (() => {
     }
     // telemetría: empuje, carga g (fuerzas no gravitatorias), propelente consumido
     S.T = T; S.prop = (S.prop || 0) + T / ISP_G0 * dt;
-    if (T > 0) { const [bx, by, bz] = bodyAxis(S); fx += T * bx; fy += T * by; fz += T * bz; }
+    if (T > 0) {
+      let [bx, by, bz] = bodyAxis(S);
+      if (S.tdir) {
+        const [dx, dy, dz] = S.tdir, c = clamp(bx * dx + by * dy + bz * dz, -1, 1), ang = Math.acos(c), GM = 12 * DEG;
+        if (ang > 1e-4) { const k = Math.min(1, GM / ang), sa = Math.sin(ang), w1 = Math.sin((1 - k) * ang) / sa, w2 = Math.sin(k * ang) / sa;
+          bx = bx * w1 + dx * w2; by = by * w1 + dy * w2; bz = bz * w1 + dz * w2; }
+      }
+      fx += T * bx; fy += T * by; fz += T * bz;
+    }
     S.gLoad = Math.hypot(fx, fy + M * G, fz) / (M * G); S.maxG = Math.max(S.maxG || 0, S.gLoad);
     S.vx += fx / M * dt; S.vy += fy / M * dt; S.vz += fz / M * dt;
     S.x += S.vx * dt; S.y += S.vy * dt; S.z += S.vz * dt;

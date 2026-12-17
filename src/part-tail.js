@@ -510,6 +510,74 @@ function updateVapor(st, obj, enginesOff, vel, getTips, bodyLen, dt) {
   }
 }
 
+// ---------------------------------------------------------------- estela larga del booster y venteo de la nave
+// Como en la transmisión real: el booster vuelve a ~Mach 3 dejando una estela blanca larga y persistente, con el extremo
+// de los motores al rojo por el calentamiento; la estela se apaga al bajar de ~Mach 1,3. La nave ventea gases de los tanques
+// por el costado de popa durante la caída y, ya en los brazos, por la base.
+const TN = 2600;
+const tPos = new Float32Array(TN * 3), tVel = new Float32Array(TN * 3), tLife = new Float32Array(TN), tMax = new Float32Array(TN);
+const tSize = new Float32Array(TN), tS0 = new Float32Array(TN), tS1 = new Float32Array(TN), tAlpha = new Float32Array(TN), tA0 = new Float32Array(TN), tCol = new Float32Array(TN * 3);
+let tHead = 0;
+const tGeo = new THREE.BufferGeometry();
+tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3).setUsage(THREE.DynamicDrawUsage));
+tGeo.setAttribute('aSize', new THREE.BufferAttribute(tSize, 1).setUsage(THREE.DynamicDrawUsage));
+tGeo.setAttribute('aAlpha', new THREE.BufferAttribute(tAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+tGeo.setAttribute('aCol', new THREE.BufferAttribute(tCol, 3).setUsage(THREE.DynamicDrawUsage));
+const trailPts = new THREE.Points(tGeo, pMat); trailPts.frustumCulled = false; scene.add(trailPts);
+function spawnT(x, y, z, vx, vy, vz, life, s0, s1, a0, c) {
+  const i = tHead; tHead = (tHead + 1) % TN;
+  tPos[i * 3] = x; tPos[i * 3 + 1] = y; tPos[i * 3 + 2] = z; tVel[i * 3] = vx; tVel[i * 3 + 1] = vy; tVel[i * 3 + 2] = vz;
+  tLife[i] = 0; tMax[i] = life; tS0[i] = s0; tS1[i] = s1; tA0[i] = a0; tCol[i * 3] = c; tCol[i * 3 + 1] = c * 1.005; tCol[i * 3 + 2] = c * 1.02;
+}
+function clearTrail() { tMax.fill(0); tAlpha.fill(0); tSize.fill(0); trailAcc.b = trailAcc.v = 0; ventT = 0; }
+const trailAcc = { b: 0, v: 0 }; let ventT = 0;
+function updateTrail(dt) {
+  for (let i = 0; i < TN; i++) {
+    if (tMax[i] <= 0) { tAlpha[i] = 0; tSize[i] = 0; continue; }
+    tLife[i] += dt; const t = tLife[i] / tMax[i];
+    if (t >= 1) { tMax[i] = 0; tAlpha[i] = 0; tSize[i] = 0; continue; }
+    const h = tPos[i * 3 + 1], e = Math.exp(-1.2 * dt);
+    // el viento cambia con la altura: la estela se ondula y se deriva de a poco
+    const wx = -4 - h * 0.0016 + Math.sin(h * 0.0011) * 3, wz = Math.cos(h * 0.0007) * 2.5;
+    tVel[i * 3] = wx + (tVel[i * 3] - wx) * e; tVel[i * 3 + 1] *= e; tVel[i * 3 + 2] = wz + (tVel[i * 3 + 2] - wz) * e;
+    tPos[i * 3] += tVel[i * 3] * dt; tPos[i * 3 + 1] += tVel[i * 3 + 1] * dt; tPos[i * 3 + 2] += tVel[i * 3 + 2] * dt;
+    tSize[i] = lerp(tS0[i], tS1[i], Math.sqrt(t));
+    tAlpha[i] = tA0[i] * sstep(0, 0.006, t) * (1 - sstep(0.3, 1, t));
+  }
+  tGeo.attributes.position.needsUpdate = tGeo.attributes.aSize.needsUpdate = tGeo.attributes.aAlpha.needsUpdate = tGeo.attributes.aCol.needsUpdate = true;
+}
+const _q = new THREE.Vector3(), _d = new THREE.Vector3();
+function emitBoosterTrail(vel, mach, dt) {
+  const spd = Math.hypot(vel[0], vel[1], vel[2]); if (spd < 1) return;
+  const k = sstep(1.3, 2.2, mach); if (k <= 0) return;
+  trailAcc.b += spd * dt / 9;                                         // una bocanada cada ~9 m recorridos
+  booster.localToWorld(_q.set(0, 3, 0));
+  while (trailAcc.b >= 1) {
+    trailAcc.b -= 1; const back = Math.random() * dt;
+    spawnT(_q.x - vel[0] * back + (Math.random() - 0.5) * 3, _q.y - vel[1] * back, _q.z - vel[2] * back + (Math.random() - 0.5) * 3,
+      vel[0] * 0.02 + (Math.random() - 0.5) * 4, vel[1] * 0.02, vel[2] * 0.02 + (Math.random() - 0.5) * 4,
+      38 + Math.random() * 14, 9 + Math.random() * 3, 34 + Math.random() * 16, 0.6 * k, 0.9 + Math.random() * 0.06);
+  }
+}
+function emitVent(obj, localPt, localDir, relSpd, vel, rate, s0, s1, life, a0, dt) {
+  trailAcc.v += rate * dt; if (trailAcc.v < 1) return;
+  obj.localToWorld(_q.copy(localPt)); _d.copy(localDir).transformDirection(obj.matrixWorld);
+  while (trailAcc.v >= 1) {
+    trailAcc.v -= 1; const back = Math.random() * dt;
+    spawnT(_q.x - vel[0] * back, _q.y - vel[1] * back, _q.z - vel[2] * back,
+      _d.x * relSpd + vel[0] * 0.15 + (Math.random() - 0.5) * 2, _d.y * relSpd + vel[1] * 0.15 + (Math.random() - 0.5) * 2, _d.z * relSpd + vel[2] * 0.15 + (Math.random() - 0.5) * 2,
+      life * (0.8 + Math.random() * 0.4), s0, s1, a0, 0.95);
+  }
+}
+// brillo del extremo de los motores por el calentamiento de la reentrada (a alta velocidad, motores apagados)
+const heatGlow = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,214,140,1)'); gr.addColorStop(0.2, 'rgba(255,140,40,.85)'); gr.addColorStop(0.55, 'rgba(240,70,10,.3)'); gr.addColorStop(1, 'rgba(200,40,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+  sp.scale.set(18, 18, 1); sp.position.set(0, -3, 0); sp.layers.enableAll(); booster.add(sp); return sp;
+})();
+
 // ---------------------------------------------------------------- nube de condensación al desprenderse la onda de choque (Mach 1)
 // una nube en cada extremo del vehículo, pegada a él, que dura 1–2 s y late de forma aleatoria
 const shockTex = (() => {
@@ -713,8 +781,8 @@ const EXPLAIN = {
   eng1: ['Nave · un solo motor', 'El tramo final, con un solo Raptor cerca de su empuje mínimo.'],
   touchdown: ['Nave · aterrizaje', 'Toca el suelo a poco más de 1 m/s y se cortan los motores.'],
   b_check: ['Booster · chequeo de cardanes', 'Los motores centrales prueban sus cardanes antes del quemado de aterrizaje.'],
-  ign13: ['Booster · encendido de 13 motores', 'A unos 3 km encienden los 13 motores centrales; los 20 exteriores quedan apagados.'],
-  eng5: ['Booster · corte a 5 motores', 'Ya por debajo de la velocidad del sonido, apaga 8 motores y sigue con 5 hacia la torre.'],
+  ign13: ['Booster · encendido de 13 motores', 'A poco más de 1 km, todavía a unos 1100 km/h, encienden los 13 motores centrales; los 20 exteriores quedan apagados.'],
+  eng5: ['Booster · corte a 5 motores', 'Ya frenado a unos 400 km/h, apaga 8 motores y sigue con 5 hacia la torre.'],
   eng3: ['Booster · 3 motores centrales', 'A unos 250 m quedan los tres centrales para entrar entre los brazos de la torre.'],
   catch: ['Booster · captura', 'Los chopsticks lo atrapan por sus dos pernos de apoyo y se cortan los motores.'],
   b_olm: ['Booster · sobre la mesa', 'Los brazos lo bajan por la torre y lo apoyan en la mesa de lanzamiento (OLM).'],
@@ -791,7 +859,7 @@ const COMMENTS = {
   n2: 'A unos 700 metros de altura encenderá los tres Raptor de nivel del mar. Primero suben de empuje y se inclinan sus toberas; recién entonces ese empuje desviado hace rotar la nave hasta quedar vertical, en unos cuatro segundos. Los motores de vacío no se usan para aterrizar.',
   n3: 'Un Raptor no puede bajar de alrededor del 40 % de empuje. Por eso, a medida que la nave frena y se aliviana, va apagando motores: de tres pasa a dos y termina con uno solo, cerca de su empuje mínimo.',
   n4: 'La nave tocó el suelo a poco más de un metro por segundo. Ahora ventea los gases de los tanques para bajar la presión de forma segura.',
-  b1: 'El Super Heavy mide unos 71 metros y vuelve cola abajo a casi una vez y media la velocidad del sonido. Para frenar encenderá los 13 motores centrales, el central y el anillo intermedio; los 20 exteriores quedan apagados.',
+  b1: 'El Super Heavy mide unos 71 metros y vuelve con los motores adelante a unas tres veces la velocidad del sonido. El aire lo frena, la zona de los motores se pone al rojo y deja una larga estela blanca. Recién a un kilómetro de altura encenderá los 13 motores centrales para frenar.',
   b2: 'En la aproximación final quedan solo los tres motores centrales. Con sus cardanes llevan al booster entre los brazos de la torre, que lo atrapan por dos pernos cerca de la parte superior.',
   b3: 'Ahora los brazos bajan el booster por la torre hasta la mesa de lanzamiento, donde queda listo para ser revisado y volver a volar.',
 };
@@ -808,10 +876,10 @@ function updateComments() {
   if (!capsOn || !ttsOn || !audio.on || !audio.ctx || (TTS && TTS.speaking) || voiceBusy || voicePlaying || voiceQueue.length || tWall - voiceIdleSince < 3 || paused) return;
   const ts = Math.max(timeScale, 0.01), free = (simSec) => simSec / ts;     // segundos reales hasta el próximo evento
   if (B && B.phase === 0) {
-    const tIgn = free((B.y - 3400) / Math.max(-B.vy, 1));
+    const tIgn = free((B.y - 1300) / Math.max(-B.vy, 1));
     if (tIgn > COMMENT_SEC.b1 + 2 && sayComment('b1')) return;
   }
-  if (B && B.phase > 0 && B.phase < 3 && (B.nEng || 0) === 5 && B.y > 1500 && sayComment('b2')) return;
+  if (B && B.phase > 0 && B.phase < 3 && B.y > 300 && sayComment('b2')) return;
   if (B && B.phase === 3 && boosterSub < 2 && sayComment('b3')) return;
   if (hasShip() && shipStarted && S.phase === 0) {
     const tIgn = free((S.y - SIM_CFG.hIgn) / Math.max(-S.vy, 1));
@@ -919,12 +987,12 @@ function restart(near) {
   S = SIM.create(hShip0);
   if (near && mission === 'ship') S = SIM.nearFlip({}, 2400, hShip0);
   B = hasBooster() ? BSIM.create(CATCH_TARGET(), hBooster0) : null;
-  if (B && near) { BSIM.nearBurn(B, 2600, hBooster0); boomDone = true; }
+  if (B && near) { BSIM.nearBurn(B, 2100, hBooster0); boomDone = true; }
   if (near) simT = B ? B.t : S.t;               // el reloj de la misión sigue al vehículo adelantado
   if (mission === 'ship') { shipStarted = true; if (!near) explain('s_start', 's'); }
   else if (mission === 'both' && simT >= shipDelay) { shipStarted = true; S = SIM.create(hShip0); while (S.t < simT - shipDelay) SIM.step(S, 1 / 60); }
   boosterSub = 0; ventB = 0; ventS = 0;
-  clearParticles(); clearFire(); flS.bursts.length = flB.bursts.length = 0; scorch = 0; legExt = 0;
+  clearParticles(); clearTrail(); clearFire(); flS.bursts.length = flB.bursts.length = 0; scorch = 0; legExt = 0;
   chop.car.position.y = hasBooster() ? CHOP_Y : CHOP_REST;
   chop.set(hasBooster() ? 24 : 0);
   ship.visible = hasShip() && shipStarted;
@@ -1701,6 +1769,7 @@ function placeObCam() {
 // las naves van en una capa propia (5): las ventanas pueden dibujar el paisaje con un plano cercano lejano
 // (sin parpadeo por falta de precisión) y después el vehículo encima, con un plano cercano chico
 const VEH_LAYER = 5;
+trailPts.layers.enable(VEH_LAYER); particles.layers.enable(VEH_LAYER);   // estela y vapor también en la pasada precisa (cerca del vehículo)
 let structTagged = false; const _siteC = new THREE.Vector3(0, 60, -130);
 function tagVehicleLayers() {
   for (const o of [ship, booster]) o.traverse(c => { if (c.isLight) c.layers.enable(VEH_LAYER); else c.layers.set(VEH_LAYER); });
@@ -2039,9 +2108,18 @@ function frame() {
     updateFire(dt);
     updateVapor(vapS, ship, S.nEng === 0 && S.phase < 3 && shipStarted, [S.vx, S.vy, S.vz], tipPointsShip, 52, dt);
     if (B && B.phase < 3) updateVapor(vapB, booster, B.nEng === 0, [B.vx, B.vy, B.vz], tipPointsBooster, 68, dt);
+    // estela larga y brillo del booster a alta velocidad
+    { const mB = B && B.phase < 3 && booster.visible ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0;
+      if (mB > 0 && B.nEng === 0) emitBoosterTrail([B.vx, B.vy, B.vz], mB, dt);
+      heatGlow.material.opacity = B && B.nEng === 0 && B.phase < 3 ? 0.9 * sstep(1.7, 2.8, mB) * (0.85 + 0.15 * Math.random()) : 0; }
+    // venteo de la nave: chorro fino por el costado de popa durante la caída; ya en tierra/brazos, por la base
+    if (shipStarted && ship.visible) {
+      if (S.phase === 0 && S.nEng === 0) emitVent(ship, _p.set(-1.5, SHIP_Y_OFF + 9, 4.4), _d.set(-0.3, 0.1, 1), 9, [S.vx, S.vy, S.vz], 45, 0.7, 5, 3.5, 0.45, dt);
+      else if (S.phase >= 3) { ventT += dt; const r = 34 * Math.max(0, 1 - ventT / 120); if (r > 0) emitVent(ship, _p.set(0, SHIP_Y_OFF + 6, 4.6), _d.set(0.15, 0.05, 1), 14, [0, 0, 0], r, 0.8, 7, 3, 0.55, dt); }
+    }
   }
   updateShock(shockS, dt); updateShock(shockB, dt);
-  if (dt > 0) updateParticles(dt);
+  if (dt > 0) { updateParticles(dt); updateTrail(dt); }
 
   // ---------------- cámara
   const v = VIEWS[viewIdx];
@@ -2301,7 +2379,7 @@ setTOD('tarde');
 restart(false);
 setView(8);
 renderer.setAnimationLoop(frame);
-window.__dbg = { veh: () => ({ THREE, ship, booster, env: scene.environment }), gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
+window.__dbg = { tp: () => trailPts, spawnT: (...a) => spawnT(...a), trailP: () => { const o = []; for (let i = 0; i < TN && o.length < 4; i += 37) if (tMax[i] > 0) o.push([tPos[i*3]|0, tPos[i*3+1]|0, tPos[i*3+2]|0, +tSize[i].toFixed(1), +tAlpha[i].toFixed(2)]); return [booster.position.toArray().map(v => v|0), o, particles.visible, trailPts.visible]; }, cam: () => camera, trailN: () => [tMax.filter(x => x > 0).length, heatGlow.material.opacity, B ? B.nEng : -1, B ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0], veh: () => ({ THREE, ship, booster, env: scene.environment }), gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
   get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, setOb, OB_MOUNT, caption, aimErr: () => { const k = focusVeh(), c = vehCenter(k); camera.getWorldPosition(camW); const d = c.clone().sub(camW).normalize(), f = new THREE.Vector3(); camera.getWorldDirection(f); return { k, errDeg: (Math.acos(Math.min(1, d.dot(f))) / DEG).toFixed(3), fov: camera.fov.toFixed(3), zoom: zoom.toFixed(1), follow: followMode, manual: (manualLookUntil - tWall).toFixed(1) }; }, shock: () => { triggerShock(shockS); triggerShock(shockB, booster.position.y); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,

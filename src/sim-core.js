@@ -10,6 +10,7 @@ const SIM = (() => {
   let H_IGN = SIM_CFG.hIgn;   // altura de encendido (base de la nave)
   // giro: primero encienden los motores y se mueven los cardanes; recién después rota la nave (suave, sin tirones)
   const F_LEAD = 0.8, F_ROT = 4.0, F_SET = 2.2, FLIP_T = F_LEAD + F_ROT + F_SET, F_OV = -6;
+  const CD_BELLY = 0.85;   // arrastre de panza ajustado a la transmisión real del vuelo 15 (≈540 km/h a 10,4 km)
   const rho = h => 1.225 * Math.exp(-Math.max(h, 0) / 8500);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -20,7 +21,7 @@ const SIM = (() => {
   function create(h0 = 6000) {
     const k = Math.min(h0 / 6000, 1.4);
     return {
-      t: 0, phase: 0, x: SIM_AIM.x + (2000 - SIM_AIM.x) * k, y: h0, z: -120 * k, vx: -40, vy: -Math.max(128, 0.95 * Math.sqrt(2 * SIM_CFG.M * G / (rho(h0) * 0.55 * D * L * 0.85))), vz: 3,
+      t: 0, phase: 0, x: SIM_AIM.x + (2000 - SIM_AIM.x) * k, y: h0, z: -120 * k, vx: -40, vy: -Math.max(128, 0.95 * Math.sqrt(2 * SIM_CFG.M * G / (rho(h0) * CD_BELLY * D * L * 0.85))), vz: 3,
       pitch: 90, side: 0, nEng: 0, thr: 0, flipT: 0, landedT: 0,
       flap: 0, tdV: 0, ign: [0, 0, 0], maxQ: 0, events: []
     };
@@ -49,7 +50,7 @@ const SIM = (() => {
     if (v > 0.01) {
       const cosA = (S.vx * bx + S.vy * by + S.vz * bz) / v;
       const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-      const CdA = 0.55 * D * L * 0.85 * sinA + 0.6 * Math.PI * (D / 2) ** 2 * Math.abs(cosA);
+      const CdA = CD_BELLY * D * L * 0.85 * sinA + 0.6 * Math.PI * (D / 2) ** 2 * Math.abs(cosA);
       const q = 0.5 * rho(S.y) * v * v;
       S.maxQ = Math.max(S.maxQ, q); S.q = q;
       fx -= q * CdA * S.vx / v; fy -= q * CdA * S.vy / v; fz -= q * CdA * S.vz / v;

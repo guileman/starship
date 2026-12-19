@@ -578,6 +578,37 @@ const heatGlow = (() => {
   sp.scale.set(18, 18, 1); sp.position.set(0, -3, 0); sp.layers.enableAll(); booster.add(sp); return sp;
 })();
 
+// halo de brillo (tipo bloom) de los motores encendidos: sprite aditivo que crece con el empuje y con la distancia a la cámara.
+// Es un sprite y no un postproceso para que funcione igual en VR y no cueste una pasada de pantalla completa.
+const glowTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,240,205,1)'); gr.addColorStop(0.12, 'rgba(255,200,130,.75)'); gr.addColorStop(0.35, 'rgba(255,140,60,.28)'); gr.addColorStop(0.7, 'rgba(255,100,30,.06)'); gr.addColorStop(1, 'rgba(255,90,20,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+function makeHalo(parent, y) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true, opacity: 0, fog: false }));
+  sp.position.set(0, y, 0); sp.renderOrder = 60; sp.visible = false; sp.userData.op = 0;
+  // cada cámara lo ve según su propia distancia: pegada al fuego (onboard) el halo se desvanece en vez de velar la imagen
+  sp.onBeforeRender = (r, s, cam) => {
+    cam.getWorldPosition(_haloC); sp.getWorldPosition(_haloW);
+    sp.material.opacity = sp.userData.op * sstep(sp.scale.x * 1.0, sp.scale.x * 4.0, _haloC.distanceTo(_haloW));
+  };
+  parent.add(sp); return sp;
+}
+const _haloC = new THREE.Vector3(), _haloW = new THREE.Vector3();
+const shipHalo = makeHalo(ship, NOZZLE_Y - 2), boosterHalo = makeHalo(booster, -2);
+const _haloV = new THREE.Vector3();
+function updateHalo(h, k, baseSize) {      // k: 0..1 = fracción de empuje encendido
+  if (k < 0.02) { h.visible = false; return; }
+  h.visible = true; h.getWorldPosition(_haloV);
+  const d = _haloV.distanceTo(camera.position);
+  const fl = 0.9 + Math.random() * 0.2;
+  h.scale.setScalar((baseSize * (0.55 + 0.45 * k) + d * 0.02 * k) * fl);
+  h.userData.op = Math.min(1, k * (0.32 + 0.3 * clamp(d / 1500, 0, 1))) * fl;
+}
+
 // ---------------------------------------------------------------- nube de condensación al desprenderse la onda de choque (Mach 1)
 // una nube en cada extremo del vehículo, pegada a él, que dura 1–2 s y late de forma aleatoria
 const shockTex = (() => {
@@ -2041,6 +2072,7 @@ function frame() {
   let thrS = 0;
   shipPlumes.forEach((p, i) => thrS += updatePlume(p, ship.visible && i < S.nEng ? S.thr : 0, dt, tWall));
   shipLight.intensity = (thrS * 55000 * (0.85 + Math.random() * 0.3) + fireLightS * 2 + ignFlashS * 150000) * engLightK;
+  updateHalo(shipHalo, clamp(thrS / 2.5, 0, 1) * (ship.visible ? 1 : 0), 16);
   {
     const nozH = S.y + NOZZLE_Y * Math.cos(S.pitch * DEG), reach = 18 + 60 * thrS / Math.max(S.nEng, 1);
     const imp = thrS > 0.05 ? clamp(1 - (nozH - 4) / (reach + 25), 0, 1) : 0;
@@ -2088,6 +2120,7 @@ function frame() {
   const bOn = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
   boosterPlumes.forEach((p, i) => thrB += updatePlume(p, B && B.nEng && (bOn ? bOn.has(i) : true) ? B.thr : 0, dt, tWall, 1.25));
   boosterLight.intensity = (thrB * 30000 * (0.85 + Math.random() * 0.3) + fireLightB * 2 + ignFlashB * 300000) * engLightK;
+  updateHalo(boosterHalo, clamp(thrB / 5, 0, 1) * (booster.visible ? 1 : 0), 26);
   {
     const bx = booster.position.x, bz = booster.position.z, nozH = booster.position.y;
     const reach = 120 * Math.min(1, thrB / 3);

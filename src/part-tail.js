@@ -1169,6 +1169,21 @@ mkBtns('follows', FOLLOWS, setFollow);
 mkBtns('tods', Object.entries(TODS).map(([k, t]) => [k, t.name]), setTOD);
 mkBtns('resos', RESOS, k => { renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * +k); if (renderer.xr.setFramebufferScaleFactor && !renderer.xr.isPresenting) renderer.xr.setFramebufferScaleFactor(+k); resoK = k; refreshUI(); });
 let resoK = '1';
+// ---- detalle de la torre del Pad 1: elige solo según el equipo (Quest / móvil / render por software → básica; PC → detallada) y baja solo si no rinde
+const GPU_STR = (() => { try { const gl = renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? String(gl.getParameter(e.UNMASKED_RENDERER_WEBGL)) : ''; } catch (e) { return ''; } })();
+const DEV = { quest: /OculusBrowser|Quest/i.test(navigator.userAgent), mobile: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent), soft: /SwiftShader|llvmpipe|Software/i.test(GPU_STR), gpu: GPU_STR };
+let torreMode = (new URLSearchParams(location.search).get('torre') || 'auto').toLowerCase().replace('á', 'a');   // ?torre=alta|basica fuerza el nivel
+if (!['auto', 'alta', 'basica'].includes(torreMode)) torreMode = 'auto';
+let torreDown = false, perfEMA = 1 / 60, perfBad = 0, perfT = 0;
+function torreWantsDetail() { return torreMode === 'alta' || (torreMode === 'auto' && !(DEV.quest || DEV.mobile || DEV.soft || torreDown)); }
+function applyTorre() {
+  const d = !!towerLOD.detail && torreWantsDetail();
+  if (towerLOD.detail) towerLOD.detail.visible = d;
+  if (towerLOD.basic) towerLOD.basic.visible = !d;
+  const why = torreMode !== 'auto' ? 'elegido a mano' : torreDown ? 'bajó sola: el equipo no llegaba a ~40 cuadros/s' : DEV.quest ? 'Quest detectado' : DEV.mobile ? 'equipo móvil detectado' : DEV.soft ? 'render por software detectado' : 'equipo potente detectado';
+  const n = $('torreNote'); if (n) n.textContent = 'Ahora: ' + (d ? 'detallada' : 'básica') + ' (' + why + ').';
+}
+mkBtns('torreSel', [['auto', 'Auto'], ['alta', 'Alta'], ['basica', 'Básica']], k => { torreMode = k; if (k === 'auto') { torreDown = false; perfBad = 0; } applyTorre(); refreshUI(); });
 // selector de cámaras: íconos flotando a la derecha (nombre al pasar el mouse)
 {
   // íconos de línea fina (24×24), dibujados a mano
@@ -1201,7 +1216,7 @@ let resoK = '1';
 function refreshUI() {
   const on = (cid, pred) => [...$(cid).children].forEach(b => b.classList.toggle('on', pred(b.dataset.k)));
   on('missions', k => k === mission); on('speeds', k => +k === timeScale); on('follows', k => k === followMode);
-  on('tods', k => k === todKey); on('cloudsSel', k => +k === CLOUDS.amount); on('views', k => +k === viewIdx); on('resos', k => k === resoK);
+  on('tods', k => k === todKey); on('cloudsSel', k => +k === CLOUDS.amount); on('views', k => +k === viewIdx); on('resos', k => k === resoK); on('torreSel', k => k === torreMode);
   $('bPause').textContent = paused ? '▶ Seguir' : '⏸ Pausa'; $('bPause').classList.toggle('on', paused);
   $('bNear').dataset.name = (mission === 'ship' ? 'Saltar cerca del giro' : 'Saltar cerca del encendido') + ' (G)';
   $('tSatOn').classList.toggle('on', SAT.on && SAT.ok); $('tSatOff').classList.toggle('on', !(SAT.on && SAT.ok)); if (SAT.loading) $('tSatOn').textContent = 'Descargando…'; else $('tSatOn').textContent = 'Foto satelital';
@@ -1995,8 +2010,27 @@ const loadMsg = $('loadmsg');
 function b64ToBuf(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
 let loaded = 0;
 const loader = new GLTFLoader();
-const onLoaded = () => { if (++loaded === 4) { loadMsg.textContent = 'Modelos listos. Elegí una misión.'; window.__ready = true; } };
+// reticulado real de la torre (modelo del usuario): 1 módulo de 5,6 m repetido 23 veces + el remate; AO bakeada en los vértices
+const TOWER_Y0 = 61.4551, TOWER_P = 5.60433, TOWER_N = 23;
+function setupTowerDetail(sc) {
+  const mat = new THREE.MeshStandardMaterial({ color: 0x6f7479, metalness: 0.5, roughness: 0.52, vertexColors: true, flatShading: true });
+  const grp = new THREE.Group(); grp.name = 'towerDetail';
+  sc.traverse(o => {
+    if (!o.isMesh) return;
+    const g = o.geometry; if (!g.attributes.normal) g.computeVertexNormals();   // el GLB va sin normales (sombreado plano); estas sirven para el desplazamiento de la sombra
+    if (/tower_mod/.test(o.name)) {
+      const im = new THREE.InstancedMesh(g, mat, TOWER_N), m4 = new THREE.Matrix4();
+      for (let k = 0; k < TOWER_N; k++) { m4.makeTranslation(0, TOWER_Y0 + (k - 9) * TOWER_P, 0); im.setMatrixAt(k, m4); }
+      im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); grp.add(im);
+    } else if (/tower_cap/.test(o.name)) {
+      const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; grp.add(m);
+    }
+  });
+  site.add(grp); towerLOD.detail = grp; applyTorre();
+}
+const onLoaded = () => { if (++loaded === 5) { loadMsg.textContent = 'Modelos listos. Elegí una misión.'; window.__ready = true; } };
 loader.parse(b64ToBuf(window.STARBASE_GLB_B64), '', g => { setupStarbaseGLTF(g.scene); onLoaded(); }, err => loadMsg.textContent = 'Error: ' + err);
+loader.parse(b64ToBuf(window.TOWER_GLB_B64), '', g => { setupTowerDetail(g.scene); onLoaded(); }, err => loadMsg.textContent = 'Error: ' + err);
 loader.parse(b64ToBuf(window.BOOSTER_GLB_B64), '', g => { setupBoosterGLTF(g.scene); onLoaded(); }, err => loadMsg.textContent = 'Error: ' + err);
 loader.parse(b64ToBuf(window.SHIP_ENG_B64), '', g => { setupEngines(g.scene, 'ship'); onLoaded(); }, err => loadMsg.textContent = 'Error: ' + err);
 loader.parse(b64ToBuf(window.BOOSTER_ENG_B64), '', g => { setupEngines(g.scene, 'booster'); onLoaded(); }, err => loadMsg.textContent = 'Error: ' + err);
@@ -2050,6 +2084,10 @@ function emitGround(x, z, gy, intensity, n, steam) {
 }
 function frame() {
   const dtw = Math.min(clock.getDelta(), 0.1); tWall += dtw;
+  if (torreMode === 'auto' && towerLOD.detail && towerLOD.detail.visible && window.__ready && $('start').style.display === 'none') {   // si no llega a ~40 cuadros/s con el detalle alto, baja sola a la torre básica
+    perfT += dtw; perfEMA += (dtw - perfEMA) * 0.05;
+    if (perfT > 8) { perfBad = perfEMA > 1 / 38 ? perfBad + dtw : Math.max(0, perfBad - dtw * 2); if (perfBad > 4) { torreDown = true; applyTorre(); } }
+  }
   const dt = paused ? 0 : dtw * timeScale;
   if (dt > 0 && window.__ready && $('start').style.display === 'none') stepSim(dt);
 
@@ -2420,7 +2458,7 @@ setTOD('tarde');
 restart(false);
 setView(8);
 renderer.setAnimationLoop(frame);
-window.__dbg = { tp: () => trailPts, spawnT: (...a) => spawnT(...a), trailP: () => { const o = []; for (let i = 0; i < TN && o.length < 4; i += 37) if (tMax[i] > 0) o.push([tPos[i*3]|0, tPos[i*3+1]|0, tPos[i*3+2]|0, +tSize[i].toFixed(1), +tAlpha[i].toFixed(2)]); return [booster.position.toArray().map(v => v|0), o, particles.visible, trailPts.visible]; }, cam: () => camera, trailN: () => [tMax.filter(x => x > 0).length, heatGlow.material.opacity, B ? B.nEng : -1, B ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0], veh: () => ({ THREE, ship, booster, env: scene.environment }), gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
+window.__dbg = { views: () => VIEWS, torre: () => ({ mode: torreMode, detail: !!towerLOD.detail?.visible, basic: !!towerLOD.basic?.visible, down: torreDown, dev: DEV, tris: { basic: towerLOD.basic ? towerLOD.basic.count * 12 : 0, detail: towerLOD.detail ? towerLOD.detail.children.reduce((s, c) => s + (c.geometry.index.count / 3) * (c.count || 1), 0) : 0 } }), setTorre: k => { torreMode = k; torreDown = false; applyTorre(); }, tp: () => trailPts, spawnT: (...a) => spawnT(...a), trailP: () => { const o = []; for (let i = 0; i < TN && o.length < 4; i += 37) if (tMax[i] > 0) o.push([tPos[i*3]|0, tPos[i*3+1]|0, tPos[i*3+2]|0, +tSize[i].toFixed(1), +tAlpha[i].toFixed(2)]); return [booster.position.toArray().map(v => v|0), o, particles.visible, trailPts.visible]; }, cam: () => camera, trailN: () => [tMax.filter(x => x > 0).length, heatGlow.material.opacity, B ? B.nEng : -1, B ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0], veh: () => ({ THREE, ship, booster, env: scene.environment }), gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
   get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, setOb, OB_MOUNT, caption, aimErr: () => { const k = focusVeh(), c = vehCenter(k); camera.getWorldPosition(camW); const d = c.clone().sub(camW).normalize(), f = new THREE.Vector3(); camera.getWorldDirection(f); return { k, errDeg: (Math.acos(Math.min(1, d.dot(f))) / DEG).toFixed(3), fov: camera.fov.toFixed(3), zoom: zoom.toFixed(1), follow: followMode, manual: (manualLookUntil - tWall).toFixed(1) }; }, shock: () => { triggerShock(shockS); triggerShock(shockB, booster.position.y); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,

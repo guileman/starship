@@ -10,6 +10,7 @@ const SHIP_Y_OFF = 1.6;                               // el casco arranca 1,6 m 
 const NOZZLES = [[1.00, 0.58], [-1.02, 0.58], [-0.01, -1.18]]; // Raptor nivel del mar (x,z) en el modelo
 const NOZZLE_Y = 1.07 + SHIP_Y_OFF;
 const DEG = Math.PI / 180;
+const towerLOD = { basic: null, detail: null };   // torre del Pad 1: reticulado simple (básico) o el real del modelo (detallado)
 
 // ---------------------------------------------------------------- renderer / escena
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -402,6 +403,7 @@ const chop = {};
   const im = new THREE.InstancedMesh(unit, M.towerSteel, mats.length);
   mats.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = true; im.receiveShadow = true;
   site.add(im);
+  towerLOD.basic = im;
   // carro y chopsticks
   const car = new THREE.Group(); car.position.set(TOWER_X, CHOP_REST, 0); site.add(car);
   box(2 * W + 3.2, 7, 2 * W + 3.2, M.darkSteel, 0, 0, 0, car);

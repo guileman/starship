@@ -1746,8 +1746,8 @@ for (let i = 0; i < 2; i++) {
   const grip = renderer.xr.getControllerGrip(i); grip.add(ctrlFactory.createControllerModel(grip)); rig.add(grip);
   controllers.push(c);
 }
-renderer.xr.addEventListener('sessionstart', () => { initAudio(); $('start').style.display = 'none'; setView(viewIdx); infoPanel.visible = true; telePanel.visible = true; menuAnchorYaw = null; toggleVrMenu(true); });
-renderer.xr.addEventListener('sessionend', () => { rig.rotation.y = 0; vrMenu.visible = false; setView(viewIdx); });
+renderer.xr.addEventListener('sessionstart', () => { initAudio(); $('start').style.display = 'none'; setView(viewIdx); infoPanel.visible = true; telePanel.visible = false; vrDock = null; vrDockUntil = tWall + 1.5; vrPrev = { pip: pipOn, ob: obOn }; setPip(false); setOb(false); toggleVrMenu(false); });
+renderer.xr.addEventListener('sessionend', () => { rig.rotation.y = 0; vrMenu.visible = false; if (vrPrev) { setPip(vrPrev.pip); setOb(vrPrev.ob); vrPrev = null; } setView(viewIdx); });
 // --- menú VR completo: siempre visible, acompaña al usuario (se queda adelante-abajo y sigue el giro del cuerpo)
 const MW = 1600, MH = 1130;
 const menuCanvas = document.createElement('canvas'); menuCanvas.width = MW; menuCanvas.height = MH;
@@ -1755,7 +1755,7 @@ const menuTex = new THREE.CanvasTexture(menuCanvas); menuTex.colorSpace = THREE.
 const MENU_W = 0.92;
 const vrMenu = new THREE.Mesh(new THREE.PlaneGeometry(MENU_W, MENU_W * MH / MW), new THREE.MeshBasicMaterial({ map: menuTex, transparent: true, depthTest: false }));
 vrMenu.renderOrder = 20; vrMenu.visible = false; rig.add(vrMenu);
-let vrMenuDirty = true, menuButtons = [], menuHover = null, menuAnchorYaw = null, vrMenuAnchor = null;
+let vrMenuDirty = true, menuButtons = [], menuHover = null, vrMenuAnchor = null, vrDock = null, vrDockUntil = 0, vrPrev = null;
 const cyc = (arr, cur, d) => arr[(arr.indexOf(cur) + d + arr.length) % arr.length];
 const nudge = (id, d) => { const el = $(id); el.value = +el.value + d * +(el.step || 1); el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); };
 function layoutMenu() {
@@ -1813,6 +1813,7 @@ function layoutMenu() {
     });
   });
   btns.push({ label: '✕ Ocultar menú (X)', x: MW - 330, y: 22, w: 306, h: 48, act: () => toggleVrMenu(), small: true });
+  btns.push({ label: '⌖ Reubicar paneles', x: MW - 330 - 290, y: 22, w: 274, h: 48, act: () => { vrDock = null; }, small: true });
   return btns;
 }
 function drawMenu() {
@@ -1821,7 +1822,7 @@ function drawMenu() {
   g.clearRect(0, 0, MW, MH);
   g.fillStyle = 'rgba(12,15,20,.9)'; g.beginPath(); g.roundRect(0, 0, MW, MH, 30); g.fill();
   g.fillStyle = '#ff7a2f'; g.font = '600 42px system-ui'; g.fillText('Starship VR — menú', 26, 60);
-  g.fillStyle = '#8a94a3'; g.font = '24px system-ui'; g.fillText('Apuntá con el control y apretá el gatillo', 470, 58);
+  g.fillStyle = '#8a94a3'; g.font = '24px system-ui'; g.fillText('Apuntá y apretá el gatillo', 440, 58);
   for (const b of menuButtons) {
     if (b.title) { g.fillStyle = '#8a94a3'; g.font = '600 23px system-ui'; g.fillText(b.title.toUpperCase(), b.x + 2, b.y + 28); continue; }
     const on = b.on?.(), hov = menuHover === `${b.x},${b.y}`;
@@ -1850,25 +1851,25 @@ function toggleVrMenu(force) {
   for (const c of controllers) c.userData.ray.visible = vrMenu.visible;
   vrMenuDirty = true;
 }
-// coloca los paneles respecto de la cabeza: el menú adelante-abajo, la telemetría a la derecha; giran con el cuerpo
+// paneles en VR: todo queda en un costado (a la izquierda), fijo respecto del cuerpo y NO acompaña la mirada. Al entrar solo se ve la telemetría;
+// cámaras y teleobjetivo se activan desde el menú, y los mensajes aparecen unos segundos. "Reubicar" en el menú los vuelve a colocar donde se mira.
 const _hq = new THREE.Euler(0, 0, 0, 'YXZ');
 function placeVrPanels(dt) {
   _hq.setFromQuaternion(camera.quaternion, 'YXZ');
-  const yaw = _hq.y;
-  if (menuAnchorYaw === null) menuAnchorYaw = yaw;
-  let d = Math.atan2(Math.sin(yaw - menuAnchorYaw), Math.cos(yaw - menuAnchorYaw));
-  if (Math.abs(d) > 0.6) menuAnchorYaw += (d - Math.sign(d) * 0.6) * Math.min(1, dt * 5) + Math.sign(d) * 0.0;   // zona muerta ±35°
-  const head = camera.position;
+  const yaw = _hq.y, head = camera.position;
+  if (tWall < vrDockUntil) vrDock = null;                          // el primer segundo todavía se está asentando el seguimiento de la cabeza
+  if (!vrDock) vrDock = { a: yaw, x: head.x, y: head.y, z: head.z };
   const put = (mesh, yawOff, dist, dy, tilt) => {
-    const a = menuAnchorYaw + yawOff;
-    mesh.position.set(head.x - Math.sin(a) * dist, head.y + dy, head.z - Math.cos(a) * dist);
+    const a = vrDock.a + yawOff;
+    mesh.position.set(vrDock.x - Math.sin(a) * dist, vrDock.y + dy, vrDock.z - Math.cos(a) * dist);
     mesh.rotation.set(0, 0, 0); mesh.rotation.order = 'YXZ'; mesh.rotation.y = a; mesh.rotation.x = tilt;
   };
-  put(infoPanel, 0, 0.85, -0.02, -0.12);
-  put(telePanel, 0.62, 0.8, 0.02, -0.05);
-  put(pipPanel, -0.62, 0.8, 0.02, -0.05);
-  put(obPanel, -0.62, 0.8, -0.29, -0.05);
-  put(capPanel, 0, 0.85, 0.22, -0.05);
+  infoPanel.scale.setScalar(0.7); capPanel.scale.setScalar(0.7);
+  put(infoPanel, 0.95, 1.2, -0.05, -0.1);
+  put(capPanel, 0.95, 1.2, 0.17, -0.05);
+  put(telePanel, 1.55, 1.2, 0.3, -0.05);
+  put(pipPanel, 1.55, 1.2, -0.02, -0.05);
+  put(obPanel, 1.55, 1.2, -0.32, -0.05);
   // el menú queda fijo respecto del cuerpo (no gira con la mirada): se coloca cerca, adelante y abajo, al abrirlo; si el usuario se aleja más de 1,6 m se vuelve a acercar
   if (vrMenu.visible) {
     if (vrMenuAnchor && Math.hypot(vrMenuAnchor.x - head.x, vrMenuAnchor.z - head.z) > 1.6) vrMenuAnchor = null;
@@ -2540,7 +2541,7 @@ function frame() {
   }
   updateCaps();
   if ((frameN = (frameN || 0) + 1) % 30 === 1) tagVehicleLayers();
-  if (renderer.xr.isPresenting) { capPanel.visible = capsOn && capList.length > 0; if (vrCapsDirty && capPanel.visible) { vrCapsDirty = false; drawVrCaps(); } } else capPanel.visible = false;
+  if (renderer.xr.isPresenting) { capPanel.visible = capsOn && capList.length > 0 && tWall - capList[capList.length - 1].born < 9; if (vrCapsDirty && capPanel.visible) { vrCapsDirty = false; drawVrCaps(); } } else capPanel.visible = false;
   renderTele();
   renderPip();
   let dVeh = Infinity; { camera.getWorldPosition(camW); for (const o of [ship, booster]) if (o.visible) dVeh = Math.min(dVeh, camW.distanceTo(o.position)); }
@@ -2670,7 +2671,7 @@ setTOD('tarde');
 restart(false);
 setView(8);
 renderer.setAnimationLoop(frame);
-window.__dbg = { hull: () => [hullBurnS, hullBurnB, HULL_U.sootS.value, HULL_U.sootB.value], hullBase: (sb, bb) => { HULL_SOOT.s0 = sb; HULL_SOOT.b0 = bb; resetHullWear(); }, clouds: () => ({ CLOUDS, deckMask, DECK, CSH, cloudVeil, cloudDensityAt }), views: () => VIEWS, torre: () => ({ mode: torreMode, detail: !!towerLOD.detail?.visible, basic: !!towerLOD.basic?.visible, down: torreDown, dev: DEV, tris: { basic: towerLOD.basic ? towerLOD.basic.count * 12 : 0, detail: towerLOD.detail ? towerLOD.detail.children.reduce((s, c) => s + (c.geometry.index.count / 3) * (c.count || 1), 0) : 0 } }), setTorre: k => { torreMode = k; torreDown = false; applyTorre(); }, tp: () => trailPts, spawnT: (...a) => spawnT(...a), trailP: () => { const o = []; for (let i = 0; i < TN && o.length < 4; i += 37) if (tMax[i] > 0) o.push([tPos[i*3]|0, tPos[i*3+1]|0, tPos[i*3+2]|0, +tSize[i].toFixed(1), +tAlpha[i].toFixed(2)]); return [booster.position.toArray().map(v => v|0), o, particles.visible, trailPts.visible]; }, cam: () => camera, trailN: () => [tMax.filter(x => x > 0).length, heatGlow.material.opacity, B ? B.nEng : -1, B ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0], veh: () => ({ THREE, ship, booster, env: scene.environment }), gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
+window.__dbg = { place: () => { vrDock = null; vrDockUntil = 0; vrMenu.visible = true; vrMenuAnchor = null; placeVrPanels(0.016); return [infoPanel, capPanel, telePanel, pipPanel, obPanel, vrMenu].map(m => m.position.toArray().map(v => +v.toFixed(2)).join(",")); }, hull: () => [hullBurnS, hullBurnB, HULL_U.sootS.value, HULL_U.sootB.value], hullBase: (sb, bb) => { HULL_SOOT.s0 = sb; HULL_SOOT.b0 = bb; resetHullWear(); }, clouds: () => ({ CLOUDS, deckMask, DECK, CSH, cloudVeil, cloudDensityAt }), views: () => VIEWS, torre: () => ({ mode: torreMode, detail: !!towerLOD.detail?.visible, basic: !!towerLOD.basic?.visible, down: torreDown, dev: DEV, tris: { basic: towerLOD.basic ? towerLOD.basic.count * 12 : 0, detail: towerLOD.detail ? towerLOD.detail.children.reduce((s, c) => s + (c.geometry.index.count / 3) * (c.count || 1), 0) : 0 } }), setTorre: k => { torreMode = k; torreDown = false; applyTorre(); }, tp: () => trailPts, spawnT: (...a) => spawnT(...a), trailP: () => { const o = []; for (let i = 0; i < TN && o.length < 4; i += 37) if (tMax[i] > 0) o.push([tPos[i*3]|0, tPos[i*3+1]|0, tPos[i*3+2]|0, +tSize[i].toFixed(1), +tAlpha[i].toFixed(2)]); return [booster.position.toArray().map(v => v|0), o, particles.visible, trailPts.visible]; }, cam: () => camera, trailN: () => [tMax.filter(x => x > 0).length, heatGlow.material.opacity, B ? B.nEng : -1, B ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0], veh: () => ({ THREE, ship, booster, env: scene.environment }), gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
   get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, setOb, OB_MOUNT, caption, aimErr: () => { const k = focusVeh(), c = vehCenter(k); camera.getWorldPosition(camW); const d = c.clone().sub(camW).normalize(), f = new THREE.Vector3(); camera.getWorldDirection(f); return { k, errDeg: (Math.acos(Math.min(1, d.dot(f))) / DEG).toFixed(3), fov: camera.fov.toFixed(3), zoom: zoom.toFixed(1), follow: followMode, manual: (manualLookUntil - tWall).toFixed(1) }; }, shock: () => { triggerShock(shockS); triggerShock(shockB, booster.position.y); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,

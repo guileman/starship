@@ -3493,8 +3493,10 @@ function frame() {
   const fk = window.__fireK;      // solo para pruebas: fuerza todos los motores a ese empuje
   shipPlumes.forEach((p, i) => thrS += updatePlume(p, ship.visible && (fk != null || i < S.nEng) ? (fk ?? S.thr) : 0, dt, tWall));
   shipLight.intensity = (thrS * 55000 * (0.85 + Math.random() * 0.3) + fireLightS * 2 + ignFlashS * 150000) * engLightK;
+  // el brillo del chorro se concentra en su primer tercio: el destello va ahí (no pegado a la tobera) para coincidir con lo que se ve del fuego
+  shipHalo.position.y = NOZZLE_Y - Math.max(2, 0.3 * (16 + 60 * Math.max(...shipPlumes.map(q => q.on))));
   updateHalo(shipHalo, clamp(thrS / 2.5, 0, 1) * (ship.visible ? 1 : 0), 26);
-  setSmokeLight(pMat.uniforms.uEng0, ship, NOZZLE_Y - 4, clamp(thrS / 2.5, 0, 1));
+  setSmokeLight(pMat.uniforms.uEng0, ship, shipHalo.position.y, clamp(thrS / 2.5, 0, 1));
   {
     const nozH = S.y + NOZZLE_Y * Math.cos(S.pitch * DEG), reach = 18 + 60 * thrS / Math.max(S.nEng, 1);
     const imp = thrS > 0.05 ? clamp(1 - (nozH - 4) / (reach + 25), 0, 1) : 0;
@@ -3542,8 +3544,9 @@ function frame() {
   const bOn = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
   boosterPlumes.forEach((p, i) => thrB += updatePlume(p, B && B.nEng && (bOn ? bOn.has(i) : true) ? B.thr : 0, dt, tWall, 1.25));
   boosterLight.intensity = (thrB * 30000 * (0.85 + Math.random() * 0.3) + fireLightB * 2 + ignFlashB * 300000) * engLightK;
+  boosterHalo.position.y = -Math.max(2, 0.3 * 1.25 * (16 + 60 * Math.max(...boosterPlumes.map(q => q.on))));
   updateHalo(boosterHalo, clamp(thrB / 5, 0, 1) * (booster.visible ? 1 : 0), 42);
-  setSmokeLight(pMat.uniforms.uEng1, booster, -4, clamp(thrB / 5, 0, 1));
+  setSmokeLight(pMat.uniforms.uEng1, booster, boosterHalo.position.y, clamp(thrB / 5, 0, 1));
   {
     const bx = booster.position.x, bz = booster.position.z, nozH = booster.position.y;
     const reach = 120 * Math.min(1, thrB / 3);

@@ -332,7 +332,7 @@ function makePlume(parent, x, y, z) {
   const mk = (geo, outer) => {
     const mat = new THREE.ShaderMaterial({ vertexShader: plumeVS, fragmentShader: plumeFS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       uniforms: { uT: { value: 0 }, uThr: { value: 0 }, uLen: { value: 30 }, uOuter: { value: outer ? 1 : 0 } } });
-    const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; g.add(m); return m;
+    const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = outer ? 42 : 41; g.add(m); return m;
   };
   return { g, inner: mk(plumeGeoIn, false), outer: mk(plumeGeoOut, true), on: 0 };
 }
@@ -360,7 +360,7 @@ function makeSplash() {
     vertexShader: 'varying vec2 vP; void main(){ vP=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} ',
     fragmentShader: 'uniform float uA; varying vec2 vP; void main(){ float r=length(vP); float a=uA*pow(1.0-r,2.0); gl_FragColor=vec4(vec3(1.0,0.72,0.45)*a*1.5,a);} '
   }));
-  m.rotation.x = -Math.PI / 2; scene.add(m); return m;
+  m.rotation.x = -Math.PI / 2; m.renderOrder = 43; scene.add(m); return m;
 }
 const shipSplash = makeSplash(), boosterSplash = makeSplash();
 
@@ -375,17 +375,21 @@ pGeo.setAttribute('aSize', new THREE.BufferAttribute(pSize, 1).setUsage(THREE.Dy
 pGeo.setAttribute('aAlpha', new THREE.BufferAttribute(pAlpha, 1).setUsage(THREE.DynamicDrawUsage));
 pGeo.setAttribute('aCol', new THREE.BufferAttribute(pCol, 3).setUsage(THREE.DynamicDrawUsage));
 const pMat = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, uniforms: { uScale: { value: 800 }, uLight: { value: 1 } },
-  vertexShader: `attribute float aSize; attribute float aAlpha; attribute vec3 aCol; uniform float uScale;
-    varying float vA; varying vec3 vC;
+  transparent: true, depthWrite: false, uniforms: { uScale: { value: 800 }, uLight: { value: 1 }, uEng0: { value: new THREE.Vector4() }, uEng1: { value: new THREE.Vector4() } },
+  vertexShader: `attribute float aSize; attribute float aAlpha; attribute vec3 aCol; uniform float uScale; uniform vec4 uEng0, uEng1;
+    varying float vA; varying vec3 vC; varying float vG;
     void main(){ vA=aAlpha; vC=aCol; vec4 mv=modelViewMatrix*vec4(position,1.0);
+      vec3 d0 = position - uEng0.xyz, d1 = position - uEng1.xyz;   // el humo cerca de un motor encendido brilla (luz del fuego difundida en el humo)
+      vG = uEng0.w / (1.0 + dot(d0,d0) / 3600.0) + uEng1.w / (1.0 + dot(d1,d1) / 10000.0);
       gl_PointSize = min(aSize * uScale / max(-mv.z, 0.5), 2048.0); gl_Position=projectionMatrix*mv; }`,
-  fragmentShader: `uniform float uLight; varying float vA; varying vec3 vC;
+  fragmentShader: `uniform float uLight; varying float vA; varying vec3 vC; varying float vG;
     void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d)*2.0; if(r>1.0) discard;
       float a = vA * (1.0-r*r); float shade = 0.82 + 0.25*(0.5-d.y);
-      gl_FragColor = vec4(vC*shade*uLight, a); }`
+      float g = clamp(vG, 0.0, 6.0);
+      vec3 c = vC*shade*uLight + vec3(1.0, 0.62, 0.30) * g * 0.55 * (1.0-r*r);   // anaranjado cálido
+      gl_FragColor = vec4(c, clamp(a * (1.0 + g * 0.2), 0.0, 0.85)); }`
 });
-const particles = new THREE.Points(pGeo, pMat); particles.frustumCulled = false; scene.add(particles);
+const particles = new THREE.Points(pGeo, pMat); particles.frustumCulled = false; particles.renderOrder = 20; scene.add(particles);   // el humo se dibuja antes que lo emisivo (fuego, penacho, halo)
 function spawn(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, kind = 0) {
   const i = pHead; pHead = (pHead + 1) % PN;
   pPos[i * 3] = x; pPos[i * 3 + 1] = y; pPos[i * 3 + 2] = z; pVel[i * 3] = vx; pVel[i * 3 + 1] = vy; pVel[i * 3 + 2] = vz;
@@ -429,7 +433,7 @@ const fMat = new THREE.ShaderMaterial({
       vec3 c = mix(vC, vec3(1.0,0.95,0.8), core*core*0.6);
       gl_FragColor = vec4(c*a*2.2, a); }`
 });
-const fire = new THREE.Points(fGeo, fMat); fire.frustumCulled = false; scene.add(fire);
+const fire = new THREE.Points(fGeo, fMat); fire.frustumCulled = false; fire.renderOrder = 40; scene.add(fire);
 function spawnFire(x, y, z, vx, vy, vz, life, s1) {
   const i = fHead; fHead = (fHead + 1) % FN;
   fPos[i * 3] = x; fPos[i * 3 + 1] = y; fPos[i * 3 + 2] = z; fVel[i * 3] = vx; fVel[i * 3 + 1] = vy; fVel[i * 3 + 2] = vz;
@@ -711,7 +715,7 @@ tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3).setUsage(THREE.
 tGeo.setAttribute('aSize', new THREE.BufferAttribute(tSize, 1).setUsage(THREE.DynamicDrawUsage));
 tGeo.setAttribute('aAlpha', new THREE.BufferAttribute(tAlpha, 1).setUsage(THREE.DynamicDrawUsage));
 tGeo.setAttribute('aCol', new THREE.BufferAttribute(tCol, 3).setUsage(THREE.DynamicDrawUsage));
-const trailPts = new THREE.Points(tGeo, pMat); trailPts.frustumCulled = false; scene.add(trailPts);
+const trailPts = new THREE.Points(tGeo, pMat); trailPts.frustumCulled = false; trailPts.renderOrder = 20; scene.add(trailPts);
 function spawnT(x, y, z, vx, vy, vz, life, s0, s1, a0, c) {
   const i = tHead; tHead = (tHead + 1) % TN;
   tPos[i * 3] = x; tPos[i * 3 + 1] = y; tPos[i * 3 + 2] = z; tVel[i * 3] = vx; tVel[i * 3 + 1] = vy; tVel[i * 3 + 2] = vz;
@@ -775,14 +779,25 @@ const glowTex = (() => {
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
+const streakTex = (() => {      // destello alargado: línea horizontal muy fina con núcleo brillante
+  const c = document.createElement('canvas'); c.width = 256; c.height = 32; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 256, 0); gr.addColorStop(0, 'rgba(255,150,70,0)'); gr.addColorStop(0.35, 'rgba(255,190,120,.35)'); gr.addColorStop(0.5, 'rgba(255,245,225,1)'); gr.addColorStop(0.65, 'rgba(255,190,120,.35)'); gr.addColorStop(1, 'rgba(255,150,70,0)');
+  g.fillStyle = gr; g.fillRect(0, 9, 256, 14);
+  const v = g.createLinearGradient(0, 0, 0, 32); v.addColorStop(0, 'rgba(0,0,0,1)'); v.addColorStop(0.5, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,1)');
+  g.globalCompositeOperation = 'destination-out'; g.fillStyle = v; g.fillRect(0, 0, 256, 32);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
 function makeHalo(parent, y) {
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true, opacity: 0, fog: false }));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true, opacity: 0, fog: false, toneMapped: false, color: new THREE.Color(2.6, 2.1, 1.6) }));   // sin tonemapping y con color >1: es una fuente de luz, no una superficie
   sp.position.set(0, y, 0); sp.renderOrder = 60; sp.visible = false; sp.userData.op = 0;
   // cada cámara lo ve según su propia distancia: pegada al fuego (onboard) el halo se desvanece en vez de velar la imagen
   sp.onBeforeRender = (r, s, cam) => {
     cam.getWorldPosition(_haloC); sp.getWorldPosition(_haloW);
     sp.material.opacity = sp.userData.op * sstep(sp.scale.x * 1.0, sp.scale.x * 4.0, _haloC.distanceTo(_haloW));
   };
+  const st = new THREE.Sprite(new THREE.SpriteMaterial({ map: streakTex, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true, opacity: 0, fog: false, toneMapped: false, color: new THREE.Color(3.2, 2.7, 2.2) }));
+  st.renderOrder = 61; st.visible = false; sp.userData.streak = st; sp.add(st);
+  st.onBeforeRender = (r, s, cam) => { cam.getWorldPosition(_haloC); sp.getWorldPosition(_haloW); st.material.opacity = sp.userData.op * 0.8 * sstep(sp.scale.x * 1.0, sp.scale.x * 4.0, _haloC.distanceTo(_haloW)); };
   parent.add(sp); return sp;
 }
 const _haloC = new THREE.Vector3(), _haloW = new THREE.Vector3();
@@ -790,12 +805,16 @@ const shipHalo = makeHalo(ship, NOZZLE_Y - 2), boosterHalo = makeHalo(booster, -
 const _haloV = new THREE.Vector3();
 function updateHalo(h, k, baseSize) {      // k: 0..1 = fracción de empuje encendido
   if (k < 0.02) { h.visible = false; return; }
-  h.visible = true; h.getWorldPosition(_haloV);
+  h.visible = true; h.userData.streak.visible = true; h.getWorldPosition(_haloV);
   const d = _haloV.distanceTo(camera.position);
   const fl = 0.9 + Math.random() * 0.2;
   h.scale.setScalar((baseSize * (0.55 + 0.45 * k) + d * 0.02 * k) * fl);
-  h.userData.op = Math.min(1, k * (0.32 + 0.3 * clamp(d / 1500, 0, 1))) * fl;
+  h.userData.op = Math.min(1, k * (0.65 + 0.35 * clamp(d / 1500, 0, 1)) + 0.12 * k) * fl;     // más intenso: debe imponerse al humo
+  const st = h.userData.streak; st.scale.set(4.6, 0.8, 1);                         // relativo al tamaño del halo (el sprite hijo hereda su escala)
 }
+// luz de los motores sobre el humo (para el shader de partículas): posición mundial y fuerza
+const _engP = new THREE.Vector3();
+function setSmokeLight(u, obj, localY, k) { obj.localToWorld(_engP.set(0, localY, 0)); u.value.set(_engP.x, _engP.y, _engP.z, obj.visible ? k : 0); }
 
 // ---------------------------------------------------------------- nube de condensación al desprenderse la onda de choque (Mach 1)
 // una nube en cada extremo del vehículo, pegada a él, que dura 1–2 s y late de forma aleatoria
@@ -2309,9 +2328,11 @@ function frame() {
   const wantLegs = (S.phase === 2 && S.y < 220) || S.phase === 3 ? 1 : 0;
   legExt = clamp(legExt + (wantLegs - legExt) * Math.min(1, dt * 1.6), 0, 1); setLegs(legExt);
   let thrS = 0;
-  shipPlumes.forEach((p, i) => thrS += updatePlume(p, ship.visible && i < S.nEng ? S.thr : 0, dt, tWall));
+  const fk = window.__fireK;      // solo para pruebas: fuerza todos los motores a ese empuje
+  shipPlumes.forEach((p, i) => thrS += updatePlume(p, ship.visible && (fk != null || i < S.nEng) ? (fk ?? S.thr) : 0, dt, tWall));
   shipLight.intensity = (thrS * 55000 * (0.85 + Math.random() * 0.3) + fireLightS * 2 + ignFlashS * 150000) * engLightK;
-  updateHalo(shipHalo, clamp(thrS / 2.5, 0, 1) * (ship.visible ? 1 : 0), 16);
+  updateHalo(shipHalo, clamp(thrS / 2.5, 0, 1) * (ship.visible ? 1 : 0), 26);
+  setSmokeLight(pMat.uniforms.uEng0, ship, NOZZLE_Y - 4, clamp(thrS / 2.5, 0, 1));
   {
     const nozH = S.y + NOZZLE_Y * Math.cos(S.pitch * DEG), reach = 18 + 60 * thrS / Math.max(S.nEng, 1);
     const imp = thrS > 0.05 ? clamp(1 - (nozH - 4) / (reach + 25), 0, 1) : 0;
@@ -2359,7 +2380,8 @@ function frame() {
   const bOn = !B || !B.nEng ? null : B.nEng === 13 ? null : B.nEng === 5 ? B_SET5 : B_SET3;
   boosterPlumes.forEach((p, i) => thrB += updatePlume(p, B && B.nEng && (bOn ? bOn.has(i) : true) ? B.thr : 0, dt, tWall, 1.25));
   boosterLight.intensity = (thrB * 30000 * (0.85 + Math.random() * 0.3) + fireLightB * 2 + ignFlashB * 300000) * engLightK;
-  updateHalo(boosterHalo, clamp(thrB / 5, 0, 1) * (booster.visible ? 1 : 0), 26);
+  updateHalo(boosterHalo, clamp(thrB / 5, 0, 1) * (booster.visible ? 1 : 0), 42);
+  setSmokeLight(pMat.uniforms.uEng1, booster, -4, clamp(thrB / 5, 0, 1));
   {
     const bx = booster.position.x, bz = booster.position.z, nozH = booster.position.y;
     const reach = 120 * Math.min(1, thrB / 3);
@@ -2671,7 +2693,7 @@ setTOD('tarde');
 restart(false);
 setView(8);
 renderer.setAnimationLoop(frame);
-window.__dbg = { place: () => { vrDock = null; vrDockUntil = 0; vrMenu.visible = true; vrMenuAnchor = null; placeVrPanels(0.016); return [infoPanel, capPanel, telePanel, pipPanel, obPanel, vrMenu].map(m => m.position.toArray().map(v => +v.toFixed(2)).join(",")); }, hull: () => [hullBurnS, hullBurnB, HULL_U.sootS.value, HULL_U.sootB.value], hullBase: (sb, bb) => { HULL_SOOT.s0 = sb; HULL_SOOT.b0 = bb; resetHullWear(); }, clouds: () => ({ CLOUDS, deckMask, DECK, CSH, cloudVeil, cloudDensityAt }), views: () => VIEWS, torre: () => ({ mode: torreMode, detail: !!towerLOD.detail?.visible, basic: !!towerLOD.basic?.visible, down: torreDown, dev: DEV, tris: { basic: towerLOD.basic ? towerLOD.basic.count * 12 : 0, detail: towerLOD.detail ? towerLOD.detail.children.reduce((s, c) => s + (c.geometry.index.count / 3) * (c.count || 1), 0) : 0 } }), setTorre: k => { torreMode = k; torreDown = false; applyTorre(); }, tp: () => trailPts, spawnT: (...a) => spawnT(...a), trailP: () => { const o = []; for (let i = 0; i < TN && o.length < 4; i += 37) if (tMax[i] > 0) o.push([tPos[i*3]|0, tPos[i*3+1]|0, tPos[i*3+2]|0, +tSize[i].toFixed(1), +tAlpha[i].toFixed(2)]); return [booster.position.toArray().map(v => v|0), o, particles.visible, trailPts.visible]; }, cam: () => camera, trailN: () => [tMax.filter(x => x > 0).length, heatGlow.material.opacity, B ? B.nEng : -1, B ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0], veh: () => ({ THREE, ship, booster, env: scene.environment }), gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
+window.__dbg = { halo: () => [shipHalo.visible, +shipHalo.userData.op.toFixed(2), +shipHalo.scale.x.toFixed(1), shipHalo.userData.streak.visible, shipHalo.userData.streak.material.opacity, shipHalo.material.opacity], place: () => { vrDock = null; vrDockUntil = 0; vrMenu.visible = true; vrMenuAnchor = null; placeVrPanels(0.016); return [infoPanel, capPanel, telePanel, pipPanel, obPanel, vrMenu].map(m => m.position.toArray().map(v => +v.toFixed(2)).join(",")); }, hull: () => [hullBurnS, hullBurnB, HULL_U.sootS.value, HULL_U.sootB.value], hullBase: (sb, bb) => { HULL_SOOT.s0 = sb; HULL_SOOT.b0 = bb; resetHullWear(); }, clouds: () => ({ CLOUDS, deckMask, DECK, CSH, cloudVeil, cloudDensityAt }), views: () => VIEWS, torre: () => ({ mode: torreMode, detail: !!towerLOD.detail?.visible, basic: !!towerLOD.basic?.visible, down: torreDown, dev: DEV, tris: { basic: towerLOD.basic ? towerLOD.basic.count * 12 : 0, detail: towerLOD.detail ? towerLOD.detail.children.reduce((s, c) => s + (c.geometry.index.count / 3) * (c.count || 1), 0) : 0 } }), setTorre: k => { torreMode = k; torreDown = false; applyTorre(); }, tp: () => trailPts, spawnT: (...a) => spawnT(...a), trailP: () => { const o = []; for (let i = 0; i < TN && o.length < 4; i += 37) if (tMax[i] > 0) o.push([tPos[i*3]|0, tPos[i*3+1]|0, tPos[i*3+2]|0, +tSize[i].toFixed(1), +tAlpha[i].toFixed(2)]); return [booster.position.toArray().map(v => v|0), o, particles.visible, trailPts.visible]; }, cam: () => camera, trailN: () => [tMax.filter(x => x > 0).length, heatGlow.material.opacity, B ? B.nEng : -1, B ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0], veh: () => ({ THREE, ship, booster, env: scene.environment }), gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
   get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, setOb, OB_MOUNT, caption, aimErr: () => { const k = focusVeh(), c = vehCenter(k); camera.getWorldPosition(camW); const d = c.clone().sub(camW).normalize(), f = new THREE.Vector3(); camera.getWorldDirection(f); return { k, errDeg: (Math.acos(Math.min(1, d.dot(f))) / DEG).toFixed(3), fov: camera.fov.toFixed(3), zoom: zoom.toFixed(1), follow: followMode, manual: (manualLookUntil - tWall).toFixed(1) }; }, shock: () => { triggerShock(shockS); triggerShock(shockB, booster.position.y); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,

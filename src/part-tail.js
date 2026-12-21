@@ -1755,7 +1755,7 @@ const menuTex = new THREE.CanvasTexture(menuCanvas); menuTex.colorSpace = THREE.
 const MENU_W = 0.92;
 const vrMenu = new THREE.Mesh(new THREE.PlaneGeometry(MENU_W, MENU_W * MH / MW), new THREE.MeshBasicMaterial({ map: menuTex, transparent: true, depthTest: false }));
 vrMenu.renderOrder = 20; vrMenu.visible = false; rig.add(vrMenu);
-let vrMenuDirty = true, menuButtons = [], menuHover = null, menuAnchorYaw = null;
+let vrMenuDirty = true, menuButtons = [], menuHover = null, menuAnchorYaw = null, vrMenuAnchor = null;
 const cyc = (arr, cur, d) => arr[(arr.indexOf(cur) + d + arr.length) % arr.length];
 const nudge = (id, d) => { const el = $(id); el.value = +el.value + d * +(el.step || 1); el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); };
 function layoutMenu() {
@@ -1846,6 +1846,7 @@ function menuHit(c) {
 }
 function toggleVrMenu(force) {
   vrMenu.visible = force ?? !vrMenu.visible;
+  vrMenuAnchor = null;                       // al abrirlo se vuelve a colocar frente al usuario y queda quieto
   for (const c of controllers) c.userData.ray.visible = vrMenu.visible;
   vrMenuDirty = true;
 }
@@ -1868,7 +1869,13 @@ function placeVrPanels(dt) {
   put(pipPanel, -0.62, 0.8, 0.02, -0.05);
   put(obPanel, -0.62, 0.8, -0.29, -0.05);
   put(capPanel, 0, 0.85, 0.22, -0.05);
-  put(vrMenu, 0, 0.72, -0.5, -0.7);
+  // el menú queda fijo respecto del cuerpo (no gira con la mirada): se coloca cerca, adelante y abajo, al abrirlo; si el usuario se aleja más de 1,6 m se vuelve a acercar
+  if (vrMenu.visible) {
+    if (vrMenuAnchor && Math.hypot(vrMenuAnchor.x - head.x, vrMenuAnchor.z - head.z) > 1.6) vrMenuAnchor = null;
+    if (!vrMenuAnchor) { const a = yaw; vrMenuAnchor = { a, x: head.x - Math.sin(a) * 0.72, y: head.y - 0.5, z: head.z - Math.cos(a) * 0.72 }; }
+    vrMenu.position.set(vrMenuAnchor.x, vrMenuAnchor.y, vrMenuAnchor.z);
+    vrMenu.rotation.set(0, 0, 0); vrMenu.rotation.order = 'YXZ'; vrMenu.rotation.y = vrMenuAnchor.a; vrMenu.rotation.x = -0.7;
+  }
 }
 // --- panel de telemetría en VR
 const panelCanvas = document.getElementById('sx');   // la misma telemetría estilo SpaceX
@@ -1940,11 +1947,11 @@ function renderTele() {
   if (lbl !== teleLabel) { teleLabel = lbl; const g = telePanel.userData.label.getContext('2d'); g.clearRect(0, 0, 512, 64); g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, 0, 512, 64); g.fillStyle = '#fff'; g.font = '600 30px system-ui'; g.textAlign = 'center'; g.fillText(lbl, 256, 43); telePanel.userData.labelTex.needsUpdate = true; }
   const sc = pMat.uniforms.uScale.value;
   pMat.uniforms.uScale.value = 540 * 0.5 / Math.tan(teleCam.fov * DEG / 2);
-  const xr = renderer.xr.enabled; renderer.xr.enabled = false;
+  const xr = renderer.xr.enabled, rt0 = renderer.getRenderTarget(); renderer.xr.enabled = false;
   const vis = [vrMenu.visible, infoPanel.visible, telePanel.visible]; vrMenu.visible = infoPanel.visible = telePanel.visible = false;
-  renderer.setRenderTarget(teleRT); renderer.render(scene, teleCam); renderer.setRenderTarget(null);
+  renderer.setRenderTarget(teleRT); renderer.render(scene, teleCam);
   [vrMenu.visible, infoPanel.visible, telePanel.visible] = vis;
-  renderer.xr.enabled = xr; pMat.uniforms.uScale.value = sc;
+  renderer.xr.enabled = xr; renderer.setRenderTarget(rt0); pMat.uniforms.uScale.value = sc;   // en VR el destino actual es el framebuffer del visor: hay que devolverlo, no poner null
 }
 
 // ================================================================ VENTANA DE PERSECUCIÓN (cámara fija al vehículo)
@@ -2063,22 +2070,22 @@ function renderPip() {
     if (fr === 2 && obPanel.visible) {                       // onboard en otro cuadro, también a un tercio de la frecuencia
       const lb = placeObCam(); obCam.aspect = 16 / 9; obCam.updateProjectionMatrix();
       if (lb !== obLabel) { obLabel = lb; const g = obLc.getContext('2d'); g.clearRect(0, 0, 512, 56); g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, 0, 512, 56); g.fillStyle = '#fff'; g.font = '600 22px system-ui'; g.textAlign = 'center'; g.fillText('ONBOARD · ' + lb, 256, 36); obLt.needsUpdate = true; }
-      const xr2 = renderer.xr.enabled; renderer.xr.enabled = false;
+      const xr2 = renderer.xr.enabled, rt2 = renderer.getRenderTarget(); renderer.xr.enabled = false;
       const vis2 = [vrMenu.visible, infoPanel.visible, telePanel.visible, pipPanel.visible, capPanel.visible, obPanel.visible];
       vrMenu.visible = infoPanel.visible = telePanel.visible = pipPanel.visible = capPanel.visible = obPanel.visible = false;
-      renderer.setRenderTarget(obRT); renderPipTo(640, 360, obCam); renderer.setRenderTarget(null);
+      renderer.setRenderTarget(obRT); renderPipTo(640, 360, obCam);
       [vrMenu.visible, infoPanel.visible, telePanel.visible, pipPanel.visible, capPanel.visible, obPanel.visible] = vis2;
-      renderer.xr.enabled = xr2; return;
+      renderer.xr.enabled = xr2; renderer.setRenderTarget(rt2); return;
     }
     if (!pipPanel.visible || fr !== 1) return;          // a un tercio de la frecuencia (Quest)
     const lbl = placePipCam(); pipCam.aspect = 16 / 9; pipCam.updateProjectionMatrix();
     if (lbl !== pipLabel) { pipLabel = lbl; const g = pipLc.getContext('2d'); g.clearRect(0, 0, 512, 56); g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, 0, 512, 56); g.fillStyle = '#fff'; g.font = '600 22px system-ui'; g.textAlign = 'center'; g.fillText('PERSECUCIÓN · ' + lbl, 256, 36); pipLt.needsUpdate = true; }
-    const xr = renderer.xr.enabled; renderer.xr.enabled = false;
+    const xr = renderer.xr.enabled, rt1 = renderer.getRenderTarget(); renderer.xr.enabled = false;
     const vis = [vrMenu.visible, infoPanel.visible, telePanel.visible, pipPanel.visible, capPanel.visible, obPanel.visible];
     vrMenu.visible = infoPanel.visible = telePanel.visible = pipPanel.visible = capPanel.visible = obPanel.visible = false;
-    renderer.setRenderTarget(pipRT); renderPipTo(640, 360); renderer.setRenderTarget(null);
+    renderer.setRenderTarget(pipRT); renderPipTo(640, 360);
     [vrMenu.visible, infoPanel.visible, telePanel.visible, pipPanel.visible, capPanel.visible, obPanel.visible] = vis;
-    renderer.xr.enabled = xr; return;
+    renderer.xr.enabled = xr; renderer.setRenderTarget(rt1); return;
   }
   pipPanel.visible = false; obPanel.visible = false;
 }
@@ -2433,6 +2440,8 @@ function frame() {
     const nearWant = clamp(hag * 0.006, 0.25, 60);
     sky.position.copy(camW);                       // el cielo acompaña a la cámara (nunca se sale de la cúpula)
     if (Math.abs(nearWant - camera.near) / camera.near > 0.15) { camera.near = nearWant; camera.updateProjectionMatrix(); }
+    // en VR no hay dos pasadas de profundidad: cerca del suelo se acorta el plano lejano (la niebla ya borra todo más allá de ~100 km) para que el z-buffer no tiemble
+    { const farWant = renderer.xr.isPresenting && hag < 2500 ? 100000 : 420000; if (camera.far !== farWant) { camera.far = farWant; camera.updateProjectionMatrix(); } }
     scene.fog.density = 0.000042 / (1 + Math.max(0, hag) / 3500);   // más alto, menos aire encima: se ve más lejos
     // dentro de una nube: se pierde la visibilidad y todo se vuelve gris-blanco (la densidad se suaviza para que entrar y salir no sea un golpe)
     const cdCam = CLOUDS.mesh ? cloudDensityAt(camW) : 0;

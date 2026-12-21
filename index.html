@@ -1970,9 +1970,9 @@ function updateHalo(h, k, baseSize) {      // k: 0..1 = fracción de empuje ence
   h.visible = true; h.userData.streak.visible = true; h.getWorldPosition(_haloV);
   const d = _haloV.distanceTo(camera.position);
   const fl = 0.9 + Math.random() * 0.2;
-  h.scale.setScalar((baseSize * (0.55 + 0.45 * k) + d * 0.02 * k) * fl);
+  h.scale.setScalar((baseSize * (0.55 + 0.45 * k) + d * 0.013 * k) * fl);
   h.userData.op = Math.min(1, k * (0.65 + 0.35 * clamp(d / 1500, 0, 1)) + 0.12 * k) * fl;     // más intenso: debe imponerse al humo
-  const st = h.userData.streak; st.scale.set(4.6, 0.8, 1);                         // relativo al tamaño del halo (el sprite hijo hereda su escala)
+  const st = h.userData.streak; st.scale.set(3.4, 0.6, 1);                         // relativo al tamaño del halo (el sprite hijo hereda su escala)
 }
 // luz de los motores sobre el humo (para el shader de partículas): posición mundial y fuerza
 const _engP = new THREE.Vector3();
@@ -3495,7 +3495,7 @@ function frame() {
   shipLight.intensity = (thrS * 55000 * (0.85 + Math.random() * 0.3) + fireLightS * 2 + ignFlashS * 150000) * engLightK;
   // el brillo del chorro se concentra en su primer tercio: el destello va ahí (no pegado a la tobera) para coincidir con lo que se ve del fuego
   shipHalo.position.y = NOZZLE_Y - Math.max(2, 0.3 * (16 + 60 * Math.max(...shipPlumes.map(q => q.on))));
-  updateHalo(shipHalo, clamp(thrS / 2.5, 0, 1) * (ship.visible ? 1 : 0), 26);
+  updateHalo(shipHalo, clamp(thrS / 2.5, 0, 1) * (ship.visible ? 1 : 0), 18);
   setSmokeLight(pMat.uniforms.uEng0, ship, shipHalo.position.y, clamp(thrS / 2.5, 0, 1));
   {
     const nozH = S.y + NOZZLE_Y * Math.cos(S.pitch * DEG), reach = 18 + 60 * thrS / Math.max(S.nEng, 1);
@@ -3545,7 +3545,7 @@ function frame() {
   boosterPlumes.forEach((p, i) => thrB += updatePlume(p, B && B.nEng && (bOn ? bOn.has(i) : true) ? B.thr : 0, dt, tWall, 1.25));
   boosterLight.intensity = (thrB * 30000 * (0.85 + Math.random() * 0.3) + fireLightB * 2 + ignFlashB * 300000) * engLightK;
   boosterHalo.position.y = -Math.max(2, 0.3 * 1.25 * (16 + 60 * Math.max(...boosterPlumes.map(q => q.on))));
-  updateHalo(boosterHalo, clamp(thrB / 5, 0, 1) * (booster.visible ? 1 : 0), 42);
+  updateHalo(boosterHalo, clamp(thrB / 5, 0, 1) * (booster.visible ? 1 : 0), 29);
   setSmokeLight(pMat.uniforms.uEng1, booster, boosterHalo.position.y, clamp(thrB / 5, 0, 1));
   {
     const bx = booster.position.x, bz = booster.position.z, nozH = booster.position.y;

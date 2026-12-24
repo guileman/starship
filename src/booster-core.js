@@ -4,9 +4,11 @@ const BSIM_AIM = { x: 40, a13: 45, a5: 20 };
 const BSIM_CFG = { M: 260000 };              // masa de aterrizaje editable
 const BSIM = (() => {
   const G = 9.81, TMAX = 2.3e6, DEG = Math.PI / 180, ISP_G0 = 327 * 9.80665;
-  let M = BSIM_CFG.M;
-  const D = 9, L = 68, A = Math.PI * 20.25, CD_AX = 1.45;
-  const rho = h => 1.225 * Math.exp(-Math.max(h, 0) / 8500);
+  let M = BSIM_CFG.M;                // masa instantánea
+  let PROP = 40000;                  // propelente del quemado de aterrizaje: baja con él a bordo y llega a los brazos con BSIM_CFG.M (lo ajusta autoTune)
+  const D = 9, L = 68, A = Math.PI * 20.25, CD_AX = 1.65;
+  // atmósfera estándar ISA: troposfera con gradiente de 6,5 K/km y estratosfera isotérmica desde los 11 km
+  const rho = h => { h = Math.max(h, 0); return h < 11000 ? 1.225 * Math.pow(1 - 2.25577e-5 * h, 4.2559) : 0.36391 * Math.exp(-(h - 11000) / 6341.6); };
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const H1 = 220, AF = 1.6;
   // perfiles de velocidad vertical deseada vs altura sobre el punto de captura
@@ -17,16 +19,17 @@ const BSIM = (() => {
   const TG = []; { let t = 0; for (let h = 0; h <= 4000; h += 5) { TG.push(t); t += 5 / Math.max(-prof(h + 2.5, 11), 0.4); } }
   const tgoProf = hh => { const i = clamp(hh / 5, 0, TG.length - 1.001), k = Math.floor(i); return TG[k] + (TG[k + 1] - TG[k]) * (i - k); };
 
-  // trayectoria de referencia del regreso (balística con arrastre, motores adelante, Cd≈1.45 con las aletas de rejilla):
+  // trayectoria de referencia del regreso (balística con arrastre, motores adelante, Cd≈1.65 con las aletas de rejilla):
   // ajustada a la transmisión real (vuelo del 13-oct-2025): ~3360 km/h a 12 km, ~1200 km/h a 1 km y ~20 s entre ambas.
   // Da velocidad, inclinación y distancia horizontal que falta recorrer para cualquier altura inicial.
-  const REF = (() => { const pts = []; let x = 0, y = 40000, v0 = 1330, a0 = 40 * DEG, vx = -v0 * Math.sin(a0), vy = -v0 * Math.cos(a0); const dt = 1 / 20;
-    while (y > 800) { const v = Math.hypot(vx, vy), Dm = 0.5 * rho(y) * v * v * CD_AX * A / BSIM_CFG.M; vx -= Dm * vx / v * dt; vy += (-G - Dm * vy / v) * dt; x += vx * dt; y += vy * dt; pts.push([y, x, vx, vy]); }
-    const xEnd = x; return h => { let i = pts.findIndex(p => p[0] <= h); if (i < 0) i = pts.length - 1; const p = pts[i]; return { dx: p[1] - xEnd, vx: p[2], vy: p[3] }; }; })();
+  const mkRef = () => { const pts = []; let x = 0, y = 40000, v0 = 1140, a0 = 40 * DEG, vx = -v0 * Math.sin(a0), vy = -v0 * Math.cos(a0); const dt = 1 / 20;
+    while (y > 800) { const v = Math.hypot(vx, vy), Dm = 0.5 * rho(y) * v * v * CD_AX * A / (BSIM_CFG.M + PROP); vx -= Dm * vx / v * dt; vy += (-G - Dm * vy / v) * dt; x += vx * dt; y += vy * dt; pts.push([y, x, vx, vy]); }
+    const xEnd = x; return h => { let i = pts.findIndex(p => p[0] <= h); if (i < 0) i = pts.length - 1; const p = pts[i]; return { dx: p[1] - xEnd, vx: p[2], vy: p[3] }; }; };
+  let REF = mkRef();
   function create(target, h0 = 7000) {
     const r = REF(h0);
     return {
-      t: 0, phase: 0, tx: target.x, ty: target.y, tz: target.z,
+      m: BSIM_CFG.M + PROP, t: 0, phase: 0, tx: target.x, ty: target.y, tz: target.z,
       x: target.x + BSIM_AIM.x + r.dx, y: h0, z: target.z - 120 * Math.min(h0 / 7000, 1.3), vx: r.vx, vy: r.vy, vz: 3,
       pitch: Math.atan2(-r.vx, -r.vy) / DEG, side: 0, nEng: 0, thr: 0, catchT: 0, catchErr: 0, catchV: 0, events: [],
       ignited: false, finStir: 0
@@ -45,7 +48,7 @@ const BSIM = (() => {
   }
   function step(S, dt) {
     S.t += dt;
-    M = BSIM_CFG.M;
+    M = S.m;
     if (S.phase >= 3) { S.nEng = 0; S.thr = 0; S.catchT += dt; return; }
     const hh = S.y - S.ty;
     const v = Math.hypot(S.vx, S.vy, S.vz);
@@ -69,9 +72,10 @@ const BSIM = (() => {
       fx += M * ax; fz += M * az;
       // actitud: la punta queda detrás de la velocidad
       const pDes = clamp(Math.atan2(-S.vx, -S.vy) / DEG, -45, 45), sDes = clamp(Math.atan2(-S.vz, -S.vy), -20 * DEG, 20 * DEG);
-      S.pitch += (pDes - S.pitch) * Math.min(1, dt * 2); S.side += (sDes - S.side) * Math.min(1, dt * 2);
+      S.pRate = (pDes - S.pitch) * Math.min(1 / dt, 2); S.sRate = (sDes - S.side) * Math.min(1 / dt, 2) / DEG;   // se guarda la velocidad de giro para que el encendido no la corte de golpe
+      S.pitch += S.pRate * dt; S.side += S.sRate * dt * DEG;
       S.finStir = ax;
-      if (S.vy < vprof13(hh) && hh < 2500) { S.phase = 1; S.ignited = true; S.events.push(['ign13', S.t]); S.nEng = 13; }
+      if (S.vy < vprof13(hh + 0.55 * S.vy) && hh < 2800) { S.phase = 1; S.ignited = true; S.events.push(['ign13', S.t]); S.nEng = 13; }
     } else {
       // quemado de aterrizaje: perfil + feed-forward + guiado horizontal hacia la torre
       // perfil según la cantidad de motores: 13 (frenado fuerte) → 5 (intermedio) → 3 (control fino y captura)
@@ -113,9 +117,11 @@ const BSIM = (() => {
       const Treq = M * Math.hypot(dX, dY, dZ);
       // 13 motores para el frenado fuerte, 5 cuando ya bajó a ~400 km/h, y los 3 centrales para la aproximación final a los brazos
       if (S.phase === 1 && S.nEng === 13 && S.vy > -110) { S.nEng = 5; S.events.push(['eng5', S.t]); }
-      if (S.phase === 1 && S.nEng === 5 && (hh < H1 + 25 || S.vy > vprof3(hh) - 2)) { S.phase = 2; S.nEng = 3; S.events.push(['eng3', S.t]); }
+      if (S.phase === 1 && S.nEng === 5 && (hh < 130 || (hh < H1 + 25 && S.vy > vprof3(hh) - 10) || S.vy > vprof3(hh) - 2)) { S.phase = 2; S.nEng = 3; S.events.push(['eng3', S.t]); }
       const tmin = S.nEng === 3 ? 0.3 : 0.4;
       S.thr = clamp(Treq / (S.nEng * TMAX), tmin, 1);
+      // encendido escalonado: los 13 motores llegan a régimen en ~0,8 s
+      S.burnT = (S.burnT || 0) + dt; if (S.burnT < 0.8) S.thr *= 0.1 + 0.9 * S.burnT / 0.8;
       T = S.nEng * S.thr * TMAX;
       // captura: llega al punto con poca velocidad
       if (S.phase === 2 && hh <= 0.3) {
@@ -125,7 +131,7 @@ const BSIM = (() => {
       }
     }
     // telemetría: empuje, carga g (fuerzas no gravitatorias), propelente consumido
-    S.T = T; S.prop = (S.prop || 0) + T / ISP_G0 * dt;
+    S.T = T; S.prop = (S.prop || 0) + T / ISP_G0 * dt; S.m -= T / ISP_G0 * dt;
     if (T > 0) {
       let [bx, by, bz] = bodyAxis(S);
       if (S.tdir) {
@@ -140,11 +146,12 @@ const BSIM = (() => {
     S.x += S.vx * dt; S.y += S.vy * dt; S.z += S.vz * dt;
   }
   function autoTune(target, h0 = 7000) {
-    let best = null;
-    const run = () => { const S = create(target, h0); while (S.phase < 3 && S.t < 900) step(S, 1 / 60); return S.phase < 3 ? 1e4 : S.catchErr * 3 + S.catchV * 5; };
+    let best = null, used = PROP;
+    const run = () => { const S = create(target, h0); while (S.phase < 3 && S.t < 900) step(S, 1 / 60); used = S.prop; return S.phase < 3 ? 1e4 : S.catchErr * 3 + S.catchV * 5; };
+    REF = mkRef(); for (let i = 0; i < 3; i++) { run(); PROP = clamp(used, 5000, 90000); REF = mkRef(); }
     for (let x = -600; x <= 2000; x += 40) { BSIM_AIM.x = x; const e = run(); if (!best || e < best.e) best = { x, e }; }
     for (let x = best.x - 30; x <= best.x + 30; x += 5) { BSIM_AIM.x = x; const e = run(); if (e < best.e) best = { x, e }; }
-    BSIM_AIM.x = best.x; return best;
+    BSIM_AIM.x = best.x; run(); PROP = clamp(used, 5000, 90000); return best;
   }
   return { create, nearBurn, step, autoTune, bodyAxis, TMAX, L, get M() { return BSIM_CFG.M; } };
 })();

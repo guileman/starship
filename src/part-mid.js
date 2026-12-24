@@ -439,15 +439,38 @@ const chop = {};
   for (const [w, d, x, z] of [[2 * W + 2, 0.08, 0, W + 1], [2 * W + 2, 0.08, 0, -W - 1], [0.08, 2 * W + 2, W + 1, 0], [0.08, 2 * W + 2, -W - 1, 0]]) box(w, 0.08, d, M.yellow, x, 1.1, z, roof, false);
   box(0.4, 12, 0.4, M.towerSteel, -W + 1, 6, -W + 1, roof); // pararrayos
 }
-// granja de tanques, edificios de soporte
+// ---------------------------------------------------------------- instalaciones del Pad 1 y del Pad 2 medidas sobre la foto aérea (Esri, 10-nov-2025, 0,34 m)
+// coordenadas en metros respecto de la mesa OLM-A: e = este, n = norte
+const siteReal = new THREE.Group(); siteReal.position.copy(SITE); scene.add(siteReal);
 {
-  const tg = new THREE.Group(); tg.position.set(SITE.x + 70, 0, SITE.z - 45); scene.add(tg);
-  const tank = new THREE.CylinderGeometry(3.6, 3.6, 22, 24);
-  for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(tank, M.white); m.position.set((i % 4) * 9, 11, Math.floor(i / 4) * 9); m.castShadow = m.receiveShadow = true; tg.add(m); }
-  const ht = new THREE.CylinderGeometry(2.2, 2.2, 26, 20); ht.rotateZ(Math.PI / 2);
-  for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(ht, M.white); m.position.set(14, 3, 24 + i * 6); m.castShadow = true; tg.add(m); }
-  box(18, 6, 10, M.shed, -30, 3, 30, tg);
-  box(40, 0.6, 1.2, M.darkSteel, -20, 3.5, 10, tg);                   // cañerías hacia la OLM
+  const put = (m, e, y, n, ry = 0) => { m.position.set(e, y, -n); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; siteReal.add(m); return m; };
+  // fila de tanques horizontales: del primero (e0,n0) al último (e1,n1), largo L, radio r, giro del eje respecto del norte
+  const row = (k, e0, n0, e1, n1, L, r, deg, mat = M.white) => {
+    const g = new THREE.CapsuleGeometry(r, L - 2 * r, 6, 28); g.rotateX(Math.PI / 2); const im = new THREE.InstancedMesh(g, mat, k), sd = new THREE.InstancedMesh(new THREE.BoxGeometry(r * 1.7, r + 1, 0.7), M.concrete, k * 3);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), deg * DEG), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), ax = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+    for (let a = 0; a < k; a++) { const t = k > 1 ? a / (k - 1) : 0, x = lerp(e0, e1, t), z = -lerp(n0, n1, t); m.compose(new THREE.Vector3(x, r + 1.1, z), q, one); im.setMatrixAt(a, m);
+      for (let b = -1; b <= 1; b++) { m.compose(new THREE.Vector3(x + ax.x * b * L * 0.36, (r + 1) / 2 - 0.2, z + ax.z * b * L * 0.36), q, one); sd.setMatrixAt(a * 3 + b + 1, m); } }
+    im.castShadow = im.receiveShadow = sd.castShadow = sd.receiveShadow = true; siteReal.add(im, sd);
+  };
+  row(12, -142.5, 115.9, -68.4, 99.4, 47.5, 3.05, -11);            // oxígeno, nitrógeno y metano líquidos
+  row(6, -58.4, 99.2, -30.9, 91.6, 43, 2.45, -11);
+  row(2, -20.3, 92.4, -11.5, 89.9, 50, 3.7, -11);
+  row(2, 51.5, 87.3, 60.3, 86, 33, 4.1, -13);
+  row(2, 2.6, 67.9, 1.5, 60.5, 27, 2.3, 76);
+  row(4, -308, 139, -295, 136, 45, 1.75, -11); row(5, -283, 130, -266, 127, 32, 1.7, -11);     // Pad 2
+  const wall = (e0, n0, e1, n1, h, t, mat = M.concrete) => { const L = Math.hypot(e1 - e0, n1 - n0); return put(new THREE.Mesh(new THREE.BoxGeometry(L, h, t), mat), (e0 + e1) / 2, h / 2, (n0 + n1) / 2, Math.atan2(n1 - n0, e1 - e0)); };
+  wall(-151, 91, -29, 64.5, 2.6, 0.8); wall(-29, 64.5, -8, 63, 2.6, 0.8);                      // contención de la granja
+  wall(-168, 188, 10, 146, 6, 1);                                                              // muro junto a la ruta
+  wall(61, 55, 84, 58, 6.5, 1.6); wall(84, 58, 97, 50, 6.5, 1.6); wall(97, 50, 109, 33.5, 6.5, 1.6);   // muro del este
+  const bld = (e, n, w, d, h, deg, mat = M.shed) => { put(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat), e, h / 2, n, deg * DEG); put(new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.4, d + 0.5), M.darkSteel), e, h + 0.2, n, deg * DEG); };
+  bld(41.6, 56, 28, 14, 5.5, -14); bld(107, 82, 11, 34, 6, -12); bld(-234, 191, 50, 20, 9, -12); bld(-424, 158, 15, 15, 5, -8);
+  // parrales de cañerías: caños paralelos sobre pórticos
+  const rack = (e0, n0, e1, n1, h, k) => { const L = Math.hypot(e1 - e0, n1 - n0), ry = Math.atan2(n1 - n0, e1 - e0), ux = (e1 - e0) / L, un = (n1 - n0) / L;
+    for (let a = 0; a < k; a++) { const o = (a - (k - 1) / 2) * 0.95, g = new THREE.CylinderGeometry(0.22 + (a % 3) * 0.08, 0.22 + (a % 3) * 0.08, L, 10); g.rotateZ(Math.PI / 2); put(new THREE.Mesh(g, a % 2 ? M.white : M.grating), (e0 + e1) / 2 - un * o, h + 0.4, (n0 + n1) / 2 + ux * o, ry); }
+    for (let d = 2; d < L; d += 9) { const g = new THREE.BoxGeometry(0.3, 0.3, k + 0.6); put(new THREE.Mesh(g, M.towerSteel), e0 + ux * d, h, n0 + un * d, ry); for (const sg of [-1, 1]) put(new THREE.Mesh(new THREE.BoxGeometry(0.28, h, 0.28), M.towerSteel), e0 + ux * d - un * sg * k / 2, h / 2, n0 + un * d + ux * sg * k / 2, ry); } };
+  rack(8, 134, 88, 114, 4.5, 6); rack(-60, 133, 8, 122, 4, 5); rack(-6, 60, -4, 16, 3.2, 4);
+  for (const [e, n, r, h] of [[18, 92, 1.7, 12], [22, 90.5, 1.7, 12], [26.5, 92, 1.7, 12], [33, 93, 2.2, 9], [38, 86, 1.6, 7], [-32, 125, 1.5, 16], [-141, 151, 1.5, 15], [-124, 147, 1.5, 15]]) put(new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 20), M.white), e, h / 2, n);
+  for (let a = 0; a < 7; a++) for (let b = 0; b < 2; b++) put(new THREE.Mesh(new THREE.BoxGeometry(2.6, 7, 3.4), M.grating), -192 + a * 7, 3.6, 112 + b * 24 + a * -1.4, -12 * DEG);      // vaporizadores al oeste
 }
 // ---------------------------------------------------------------- más instalaciones de Starbase (ubicaciones aproximadas salvo el Pad 2)
 const baseExtra = new THREE.Group(); scene.add(baseExtra);
@@ -472,7 +495,7 @@ const baseExtra = new THREE.Group(); scene.add(baseExtra);
 
   // ===== Pad 2 (Orbital Launch Pad 2): torre, mesa OLM-B sobre zanja de llamas, granja de tanques horizontales y diluvio de agua
   const P2 = new THREE.Group(); P2.position.set(-357, 0, SITE.z - 63); baseExtra.add(P2);
-  box(150, 0.4, 130, M.concrete, -10, 0.05, 10, P2, false);                                  // explanada
+  WMASK.slabs = [box(150, 0.4, 130, M.concrete, -10, 0.05, 10, P2, false)];                                  // explanada
   // zanja de llamas hacia el este, con paredes de hormigón y deflector
   box(16, 0.1, 70, dark, 0, 0.27, 34, P2, false);
   for (const sx of [-1, 1]) box(1.4, 7, 70, M.concrete, sx * 8.7, 3.5, 34, P2);
@@ -484,37 +507,18 @@ const baseExtra = new THREE.Group(); scene.add(baseExtra);
   for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2; box(0.9, 1.6, 1.2, M.yellow, Math.cos(a) * 6.2, 19, Math.sin(a) * 6.2, P2, false); }
   // torre (al oeste de la mesa, como en el Pad 1) con chopsticks más cortos
   const TX = TOWER_X;
-  box(18, 11, 18, M.concrete, TX, 5.5, 0, P2);                                               // base de acero rellena de hormigón
-  lattice(P2, TX, 0, TOWER_HALF, 11, 140, 14, 0.55);
-  box(2 * TOWER_HALF + 2, 0.4, 2 * TOWER_HALF + 2, M.grating, TX, 140.2, 0, P2);
-  const car2 = new THREE.Group(); car2.position.set(TX, 62, 0); P2.add(car2);
+  const T2 = new THREE.Group(); T2.rotation.y = -Math.PI / 2; P2.add(T2);                    // la torre 2 está al norte de su mesa (foto aérea)
+  box(18, 11, 18, M.concrete, TX, 5.5, 0, T2);                                               // base de acero rellena de hormigón
+  lattice(T2, TX, 0, TOWER_HALF, 11, 140, 14, 0.55);
+  box(2 * TOWER_HALF + 2, 0.4, 2 * TOWER_HALF + 2, M.grating, TX, 140.2, 0, T2);
+  const car2 = new THREE.Group(); car2.position.set(TX, 62, 0); T2.add(car2);
   box(2 * TOWER_HALF + 3.2, 7, 2 * TOWER_HALF + 3.2, M.darkSteel, 0, 0, 0, car2);
   for (const sg of [-1, 1]) { const pv = new THREE.Group(); pv.position.set(TOWER_HALF + 1.6, 0, sg * 6.2); pv.rotation.y = sg * 0.42; car2.add(pv);
     const L = 21; box(L, 0.9, 2.6, M.darkSteel, L / 2, 1.9, 0, pv); box(L, 0.9, 2.6, M.darkSteel, L / 2, -1.9, 0, pv);
     for (let i = 0; i <= 7; i++) box(0.5, 3.4, 0.5, M.towerSteel, 0.6 + i * (L - 1.2) / 7, 0, 0, pv); box(L - 5, 0.4, 0.5, M.yellow, L / 2 + 1, 2.55, -sg * 1.05, pv); }
-  const sqd = new THREE.Group(); sqd.position.set(TX + TOWER_HALF + 1, 82, -TOWER_HALF + 1); P2.add(sqd);
+  const sqd = new THREE.Group(); sqd.position.set(TX + TOWER_HALF + 1, 82, -TOWER_HALF + 1); T2.add(sqd);
   box(1.6, 3.2, 18, M.darkSteel, 0, 0, 8, sqd); box(1.8, 0.5, 18, M.yellow, 0, 1.8, 8, sqd, false);
-  box(0.4, 14, 0.4, M.towerSteel, TX - TOWER_HALF + 1, 147, -TOWER_HALF + 1, P2);           // pararrayos
-  // granja de tanques del Pad 2: módulos de tanques horizontales
-  for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) hTank(2.7, 30, M.white, -30 + i * 14, 3.2, -58 - r * 11, P2, false);
-  for (let i = 0; i < 4; i++) { box(1.2, 3.2, 1.2, M.darkSteel, -30 + i * 14, 1.6, -40, P2); }
-  box(60, 0.7, 1.2, M.darkSteel, -9, 3.6, -40, P2);                                           // colector de cañerías
-  box(1.2, 0.7, 40, M.darkSteel, 21, 3.6, -20, P2);
-  // tanques de agua del diluvio y bombas
-  for (let i = 0; i < 4; i++) cyl(5, 14, M.white, 40 + i * 12, 7, 40, P2);
-  box(22, 6, 10, M.shed, 52, 3, 58, P2);
-  // ===== planta de separación de aire (oxígeno y nitrógeno en el lugar)
-  const ASU = new THREE.Group(); ASU.position.set(-560, 0, SITE.z - 30); baseExtra.add(ASU);
-  box(70, 0.4, 60, M.concrete, 0, 0.05, 0, ASU, false);
-  box(9, 46, 9, M.white, -18, 23, -10, ASU); box(7, 38, 7, M.white, -6, 19, -10, ASU);       // cajas frías
-  box(36, 14, 18, M.shed, 12, 7, 12, ASU);                                                     // compresores
-  for (let i = 0; i < 4; i++) { box(9, 8, 9, M.grating, -24 + i * 10, 4, 18, ASU); cyl(3.6, 1.2, M.darkSteel, -24 + i * 10, 8.6, 18, ASU, 16); }   // torres de enfriamiento
-  for (let i = 0; i < 3; i++) cyl(3.4, 24, M.white, 26 + (i % 3) * 8, 12, -16, ASU);
-  // vaporizadores de nitrógeno junto a la granja del Pad 1
-  for (let i = 0; i < 10; i++) for (let j = 0; j < 2; j++) box(1.1, 9, 1.1, M.grating, SITE.x + 50 + i * 2.2, 4.5, SITE.z - 75 - j * 3);
-  // agua del diluvio del Pad 1
-  for (let i = 0; i < 3; i++) cyl(4.5, 13, M.white, SITE.x + 120 + i * 11, 6.5, SITE.z - 20, baseExtra);
-
+  box(0.4, 14, 0.4, M.towerSteel, TX - TOWER_HALF + 1, 147, -TOWER_HALF + 1, T2);           // pararrayos
   // ===== sitio de pruebas Massey's (sobre la Highway 4, entre la fábrica y el sitio de lanzamiento)
   const MS = new THREE.Group(); MS.position.set(-1500, 0, ROAD_Z + 180); baseExtra.add(MS);
   box(160, 0.4, 120, M.concrete, 0, 0.05, 0, MS, false);
@@ -551,23 +555,36 @@ function person(x, z, rotY = 0, vest = 0xff7a1a) {
   const dark = new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.8 });
   const v = new THREE.MeshStandardMaterial({ color: vest, roughness: 0.6 });
   const skin = new THREE.MeshStandardMaterial({ color: 0xc59c7e, roughness: 0.7 });
-  box(0.16, 0.86, 0.18, dark, -0.11, 0.43, 0, g); box(0.16, 0.86, 0.18, dark, 0.11, 0.43, 0, g);
-  box(0.46, 0.62, 0.26, v, 0, 1.18, 0, g); box(0.11, 0.6, 0.12, v, -0.3, 1.2, 0, g); box(0.11, 0.6, 0.12, v, 0.3, 1.2, 0, g);
+  const cap = (r, L, mat, x, y, z, rz = 0, rx = 0) => { const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, L, 4, 10), mat); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); g.add(m); return m; };
+  const st = 0.1; cap(0.085, 0.68, dark, -0.1, 0.45, st / 2, 0, -0.08); cap(0.085, 0.68, dark, 0.1, 0.45, -st / 2, 0, 0.1);
+  for (const sx of [-1, 1]) box(0.11, 0.09, 0.27, dark, sx * 0.1, 0.045, 0.05 - sx * 0.05, g);
+  const torso = cap(0.17, 0.34, v, 0, 1.16, 0); torso.scale.set(1.25, 1, 0.78); cap(0.15, 0.08, dark, 0, 0.9, 0).scale.set(1.15, 1, 0.8);
+  cap(0.055, 0.5, v, -0.27, 1.14, 0.02, -0.13, -0.12); cap(0.055, 0.5, v, 0.27, 1.14, 0.02, 0.13, -0.25);
+  for (const y of [1.05, 1.28]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.172, 0.05, 16, 1, true), new THREE.MeshStandardMaterial({ color: 0xe8ecd8, roughness: 0.3, emissive: 0x20221a })); b.scale.set(1.27, 1, 0.8); b.position.y = y; g.add(b); }
   const h = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), skin); h.position.y = 1.62; g.add(h);
   const hat = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.white); hat.position.y = 1.65; g.add(hat);
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   people.add(g); return g;
 }
-function pickup(x, z, rotY) {
-  const g = new THREE.Group(); g.position.set(x, groundAt(x, z), z); g.rotation.y = rotY; people.add(g);
-  const paint = new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.35, metalness: 0.3 });
-  box(5.6, 0.9, 2.0, paint, 0, 0.85, 0, g); box(2.6, 0.75, 1.9, paint, 0.6, 1.65, 0, g);
-  const glass = new THREE.MeshStandardMaterial({ color: 0x1b2530, roughness: 0.1, metalness: 0.6 });
-  box(2.4, 0.55, 1.95, glass, 0.6, 1.65, 0, g, false);
-  const wg = new THREE.CylinderGeometry(0.42, 0.42, 0.3, 16); wg.rotateX(Math.PI / 2);
-  for (const [a, b] of [[-1.8, 0.95], [-1.8, -0.95], [1.8, 0.95], [1.8, -0.95]]) { const w = new THREE.Mesh(wg, M.darkSteel); w.position.set(a, 0.42, b); g.add(w); }
+// camioneta de doble cabina: perfil lateral extruido con bordes redondeados, vidrios, ruedas y luces. Se dibuja instanciada.
+const carParts = (() => {
+  const ext = (pts, w, bv) => { const sh = new THREE.Shape(); pts.forEach(([x, y], i) => i ? sh.lineTo(x, y) : sh.moveTo(x, y)); const g = new THREE.ExtrudeGeometry(sh, { depth: w - 2 * bv, bevelEnabled: true, bevelSize: bv, bevelThickness: bv, bevelSegments: 2 }); g.translate(0, 0, -(w - 2 * bv) / 2); return g; };
+  const arch = x => [[x - 0.52, 0.5], [x - 0.42, 0.82], [x - 0.18, 0.98], [x + 0.18, 0.98], [x + 0.42, 0.82], [x + 0.52, 0.5]];
+  const body = ext([[-2.75, 0.5], ...arch(-1.75), ...arch(1.8), [2.8, 0.5], [2.86, 0.95], [2.7, 1.16], [1.25, 1.24], [0.62, 1.84], [-0.78, 1.86], [-0.95, 1.3], [-2.78, 1.28]], 1.95, 0.07);
+  const glass = ext([[1.08, 1.27], [0.58, 1.76], [-0.7, 1.78], [-0.84, 1.3]], 2.0, 0.02);
+  const wg = new THREE.CylinderGeometry(0.42, 0.42, 0.28, 20); wg.rotateX(Math.PI / 2);
+  return { body, glass, wg };
+})();
+function cars(list) {      // [x, z, giro, color]
+  const n = list.length, paint = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.28, metalness: 0.35 }), gl = new THREE.MeshStandardMaterial({ color: 0x10161c, roughness: 0.06, metalness: 0.7 }), rub = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.85 });
+  const B = new THREE.InstancedMesh(carParts.body, paint, n), G = new THREE.InstancedMesh(carParts.glass, gl, n), W = new THREE.InstancedMesh(carParts.wg, rub, n * 4), m = new THREE.Matrix4(), t = new THREE.Matrix4(), c = new THREE.Color();
+  list.forEach(([x, z, r, col = 0xf0f0ee], i) => { m.makeRotationY(r).setPosition(x, groundAt(x, z), z); B.setMatrixAt(i, m); G.setMatrixAt(i, m); B.setColorAt(i, c.setHex(col)); [[-1.75, 0.86], [-1.75, -0.86], [1.8, 0.86], [1.8, -0.86]].forEach(([a, b], k) => W.setMatrixAt(i * 4 + k, t.makeTranslation(a, 0.42, b).premultiply(m))); });
+  for (const o of [B, G, W]) { o.castShadow = o.receiveShadow = true; people.add(o); }
 }
 person(-10.3, 8.6, 2.3); person(31, -6, -1.4, 0xd6ff3a); person(29.5, -8, -1.2);
 person(TOWER_X + 10, SITE.z + 15, 0.4); person(TOWER_X + 12, SITE.z + 13, 2.2, 0xd6ff3a);
 person(-44, 38, 0.8); person(30, SITE.z + 33, 0.9); person(31.5, SITE.z + 31, -2.4, 0xd6ff3a);
-pickup(36, -14, 0.5); pickup(TOWER_X + 22, SITE.z + 24, 1.4);
+{ const pal = [0xf0f0ee, 0xf0f0ee, 0xdedfe0, 0x2a2d31, 0x8b9196, 0x7d1f1c, 0x27405c, 0xc9c5ba], L = [[36, -14, 0.5], [TOWER_X + 22, SITE.z + 24, 1.4]], P = (e, n, r, i) => L.push([SITE.x + e, SITE.z - n, r, pal[(i * 5 + 3) % pal.length]]);
+  for (let i = 0; i < 14; i++) P(-165 + i * 3.35, 38 + (i % 2) * 0.3, 1.5, i);                  // estacionamiento
+  [[-146, 82], [-112, 56], [-104, 68], [-93, 57], [-49, 50], [42, 13], [40, 2], [-19, -31], [81, 145], [96, 142], [101, 142], [-10, 168], [24, 158]].forEach(([e, n], i) => P(e, n, i * 1.9, i + 20));
+  cars(L); }

@@ -1,9 +1,10 @@
+const MOVIL = /OculusBrowser|Quest|Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);   // texturas a media resolución
 
 // ================================================================ VEHÍCULOS
 // ---------------------------------------------------------------- texturas del casco (proyección cilíndrica, repeticiones enteras: sin costura)
 const R_HULL = 4.5;
 function canvasTex(c, srgb) { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; }
-// losetas hexagonales: 7 pares de columnas por textura, 3 texturas por vuelta (hexágonos de ≈0,9 m), con juntas oscuras y variación de tono
+// losetas hexagonales: 7 pares de columnas por textura, 9 texturas por vuelta (hexágonos de ≈0,3 m), con juntas oscuras y variación de tono
 const TILE_TEX = (() => {
   const W = 512, H = 512, N = 7, M = 12, r = W / (3 * N), hy = H / M;
   const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
@@ -27,17 +28,14 @@ const TILE_TEX = (() => {
 })();
 // acero inoxidable: anillos soldados de ≈1,8 m, costuras verticales alternadas, líneas de remaches y pulido vertical
 const STEEL_TEX = (() => {
-  const W = 512, H = 512, RINGS = 4, PANELS = 2;
+  const W = 512, H = 512, RINGS = 4;
   const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
   const b = document.createElement('canvas'); b.width = W; b.height = H; const gb = b.getContext('2d');
   const q = document.createElement('canvas'); q.width = W; q.height = H; const gq = q.getContext('2d');
   let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   g.fillStyle = '#d9dce0'; g.fillRect(0, 0, W, H); gb.fillStyle = '#808080'; gb.fillRect(0, 0, W, H); gq.fillStyle = '#5a5a5a'; gq.fillRect(0, 0, W, H);
   const rh = H / RINGS;
-  for (let i = 0; i < RINGS; i++) for (let p = 0; p < PANELS + 1; p++) {               // tono levemente distinto por chapa
-    const off = (i % 2) * W / (2 * PANELS), x0 = p * W / PANELS - off, t = 205 + rnd() * 30;
-    for (const dx of [0, W]) { g.fillStyle = `rgb(${t},${t + 2},${t + 5})`; g.fillRect(x0 + dx - W / PANELS * (dx ? 1 : 0) * 0, i * rh, W / PANELS, rh); }
-  }
+  for (let i = 0; i < RINGS; i++) { const t = 212 + rnd() * 20; g.fillStyle = `rgb(${t},${t + 2},${t + 4})`; g.fillRect(0, i * rh, W, rh); }      // tono levemente distinto por anillo
   for (let i = 0; i < 900; i++) { const x = rnd() * W, a = 0.04 + rnd() * 0.06, l = 40 + rnd() * 200, y = rnd() * H;   // pulido vertical
     g.fillStyle = rnd() < 0.5 ? `rgba(255,255,255,${a})` : `rgba(90,95,105,${a})`; g.fillRect(x, y, 1, l); g.fillRect(x, y - H, 1, l);
     gq.fillStyle = `rgba(${rnd() < 0.5 ? 40 : 120},${0},${0},0)`; }
@@ -55,21 +53,10 @@ const STEEL_TEX = (() => {
       const gqq = gq.createLinearGradient(0, yy - 6, 0, yy + 6); gqq.addColorStop(0, 'rgba(150,150,150,0)'); gqq.addColorStop(0.5, 'rgba(150,150,150,1)'); gqq.addColorStop(1, 'rgba(150,150,150,0)');
       gq.fillStyle = gqq; gq.fillRect(0, yy - 6, W, 12);
     }
-    // costuras verticales (alternadas entre anillos)
-    for (let p = 0; p < PANELS; p++) {
-      const x = ((p + (i % 2) * 0.5) / PANELS) * W;
-      for (const xx of [x, x - W, x + W]) { g.fillStyle = 'rgba(70,72,80,.75)'; g.fillRect(xx - 1.5, y, 3, rh); g.fillStyle = 'rgba(175,145,90,.25)'; g.fillRect(xx - 5, y, 10, rh);
-        gb.fillStyle = '#c8c8c8'; gb.fillRect(xx - 2, y, 4, rh); }
-      // remaches a ambos lados de la costura vertical
-      for (let k = 6; k < rh - 4; k += 11) for (const sx of [-7, 7]) for (const xx of [x, x - W, x + W]) {
-        g.fillStyle = 'rgba(60,62,70,.8)'; g.beginPath(); g.arc(xx + sx, y + k, 1.6, 0, 7); g.fill();
-        g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.arc(xx + sx - 0.5, y + k - 0.5, 0.7, 0, 7); g.fill();
-        gb.fillStyle = '#ffffff'; gb.beginPath(); gb.arc(xx + sx, y + k, 1.8, 0, 7); gb.fill(); }
-    }
-    // línea de remaches de un refuerzo interior a media altura del anillo
-    for (let x = 4; x < W; x += 10) { const yy = y + rh * 0.5;
-      g.fillStyle = 'rgba(70,72,80,.7)'; g.beginPath(); g.arc(x, yy, 1.4, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.arc(x - 0.4, yy - 0.4, 0.6, 0, 7); g.fill();
-      gb.fillStyle = '#f0f0f0'; gb.beginPath(); gb.arc(x, yy, 1.6, 0, 7); gb.fill(); }
+    // costura vertical: una por chapa, en distinto lugar de cada anillo; las chapas son de casi media vuelta
+    if (i % 2 === 0) { const x = W * (i ? 0.68 : 0.21); g.fillStyle = 'rgba(92,92,98,.5)'; g.fillRect(x - 1, y, 2, rh); g.fillStyle = 'rgba(175,150,105,.16)'; g.fillRect(x - 5, y, 10, rh); gb.fillStyle = '#b4b4b4'; gb.fillRect(x - 1.5, y, 3, rh); }
+    // puntos de soldadura de los refuerzos verticales interiores: columnas finas de marcas apenas visibles
+    for (let k = 0; k < 16; k++) { const x = (k + 0.5) / 16 * W; for (let v = 7; v < rh - 5; v += 8) { g.fillStyle = `rgba(95,97,104,${0.16 + rnd() * 0.14})`; g.beginPath(); g.arc(x, y + v, 1.1, 0, 7); g.fill(); gb.fillStyle = 'rgba(90,90,90,.55)'; gb.beginPath(); gb.arc(x, y + v, 1.5, 0, 7); gb.fill(); } }
   }
   return { map: canvasTex(c, true), bump: canvasTex(b, false), rough: canvasTex(q, false) };
 })();
@@ -92,19 +79,18 @@ const GRIME_TEX = (() => {
   }
   g.putImageData(id, 0, 0); return canvasTex(c, false);
 })();
-// desgaste de las losetas de la nave (512×1024, lineal), UNA vuelta × 55,8 m (= 3 × 6 repeticiones de TILE_TEX, con la misma grilla hexagonal),
+// desgaste de las losetas de la nave (512×1024, lineal), UNA vuelta × 55,8 m (= 9 × 18 repeticiones de TILE_TEX, con la misma grilla hexagonal),
 // así cada loseta tiene su propio valor sin repetirse: R = calor (tono dorado/marrón), G = variación de tono, B = loseta faltante o astillada
 const SHIP_WEAR_H = 55.8;
 const WEAR_TEX = (() => {
-  const W = 512, H = 1024, TW = 512, N = 7, M = 12, r = TW / (3 * N), hy = TW / M;
+  const W = MOVIL ? 512 : 1024, H = W * 2, TW = 512, N = 7, M = 12, r = TW / (3 * N), hy = TW / M;
   const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
   g.fillStyle = 'rgb(60,128,0)'; g.fillRect(0, 0, W, H);
-  g.setTransform(1 / 3, 0, 0, 1 / 3, 0, 0);               // espacio virtual 1536×3072 = 3×6 copias de la textura de losetas
-  const VW = TW * 3, VH = TW * 6;
+  const VW = TW * 9, VH = TW * 18; g.setTransform(W / VW, 0, 0, W / VW, 0, 0);               // espacio virtual = 9×18 copias de la textura de losetas
   const hex = (cx, cy, rr) => { g.beginPath(); for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; g.lineTo(cx + rr * Math.cos(a), cy + rr * Math.sin(a) * (hy / (r * Math.sqrt(3)))); } g.closePath(); };
   let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  for (let y = -1; y <= 2 * M * 6; y++) for (let x = -1; x <= N * 3; x++) {
+  for (let y = -1; y <= 2 * M * 18; y++) for (let x = -1; x <= N * 9; x++) {
     const cx = x * r * 3 + (y % 2 ? r * 1.5 : 0), cy = y * hy / 2;
     let ang = cx / VW * 2 * Math.PI; if (ang > Math.PI) ang -= 2 * Math.PI;  // ángulo físico (0 = centro del lado de losetas)
     const ym = (1 - cy / VH) * SHIP_WEAR_H, aa = Math.abs(ang);
@@ -115,9 +101,9 @@ const WEAR_TEX = (() => {
     if (rnd() < 0.08) heat += 0.4;                                          // losetas sueltas más castigadas
     heat = Math.min(1, Math.max(0, heat));
     const vr = 0.5 + (rnd() - 0.5) * 0.55;
-    const risk = 0.005 + 0.025 * (flapZ + nose + 0.6 * edge + 0.5 * aft), q = rnd();
+    const risk = 0.0012 + 0.006 * (flapZ + nose + 0.6 * edge + 0.5 * aft), q = rnd();
     const R = Math.round(heat * 255), G = Math.round(vr * 255);
-    for (const dx of [0, VW, -VW]) {
+    for (const dx of cx < 2 * r ? [0, VW] : cx > VW - 2 * r ? [0, -VW] : [0]) {
       hex(cx + dx, cy, r * 0.95);
       g.fillStyle = `rgb(${R},${G},${q < risk ? 255 : 0})`; g.fill();
       if (q >= risk && q < risk * 3) {                                       // astillada: falta una porción de la loseta
@@ -183,11 +169,11 @@ const HULL_FRAG = {
 };
 // UV cilíndricas para todos los mapas (color, relieve y rugosidad) — repeticiones enteras alrededor del casco
 // kind: 'tile' | 'ship' | 'booster' → agrega el desgaste correspondiente (+1 lectura de textura por material)
-function cylUV(mat, perTurn, vMeters, kind) {
+function cylUV(mat, perTurn, vMeters, kind, flat = false) {
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHullP;').replace('#include <uv_vertex>', `#include <uv_vertex>
       vHullP = position;
-      vec2 cylUv = vec2(atan(position.z, position.x) * ${(perTurn / (2 * Math.PI)).toFixed(5)}, position.y / ${vMeters.toFixed(3)});
+      vec2 cylUv = vec2(${flat ? `position.z / ${(2 * Math.PI * R_HULL / perTurn).toFixed(4)}` : `atan(position.z, position.x) * ${(perTurn / (2 * Math.PI)).toFixed(5)}`}, position.y / ${vMeters.toFixed(3)});
       #ifdef USE_MAP
         vMapUv = cylUv;
       #endif
@@ -202,21 +188,27 @@ function cylUV(mat, perTurn, vMeters, kind) {
     sh.uniforms.uHullWear = HULL_U.wear; sh.uniforms.uHullGrime = HULL_U.grime;
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHullP;\nuniform float uHullSoot;\nuniform sampler2D ' + (kind === 'tile' ? 'uHullWear;' : 'uHullGrime;'))
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + (kind === 'tile' ? HULL_FRAG.tile : HULL_FRAG.steel(kind === 'booster')));
+    // la chapa fina no queda perfectamente cilíndrica: ondula entre refuerzos y hace temblar los reflejos
+    if (kind !== 'tile') sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform mat3 normalMatrix;').replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { float oA = atan(vHullP.z, vHullP.x), oY = vHullP.y * 3.4334;      // 3,4334 = 2π / 1,83 m
+        float o1 = sin(oA * 32.0 + 0.7 * sin(oY * 0.5)) * (0.6 + 0.4 * sin(oY + sin(oA * 5.0) * 2.0)), o2 = sin(oY + 1.3 * sin(oA * 7.0)) * (0.6 + 0.4 * sin(oA * 13.0 + oY * 0.3));
+        normal = normalize(normal + normalMatrix * (vec3(-sin(oA), 0.0, cos(oA)) * o1 * 0.02 + vec3(0.0, o2 * 0.016, 0.0))); }`);
   };
   // clave propia: si no, three.js reutiliza el programa de otro material con el mismo onBeforeCompile (mismo texto) y otra escala de UV
-  mat.customProgramCacheKey = () => `cylUV:${perTurn}:${vMeters}:${kind || ''}`;
+  mat.customProgramCacheKey = () => `cylUV:${perTurn}:${vMeters}:${kind || ''}:${flat}`;
   mat.needsUpdate = true;
 }
 const shipMats = {
   steel: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.62, roughness: 0.34, envMapIntensity: 1.2, map: STEEL_TEX.map, bumpMap: STEEL_TEX.bump, bumpScale: 0.9, roughnessMap: STEEL_TEX.rough }),
   tile: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.0, roughness: 0.85, map: TILE_TEX.map, bumpMap: TILE_TEX.bump, bumpScale: 1.2, roughnessMap: TILE_TEX.rough }),
-  engine: new THREE.MeshStandardMaterial({ color: 0x3a3836, metalness: 0.75, roughness: 0.45 }),
+  engine: new THREE.MeshStandardMaterial({ color: 0x4a4643, metalness: 0.82, roughness: 0.36, side: THREE.DoubleSide }),   // dos caras: se ve el interior de la tobera
   boosterSteel: new THREE.MeshStandardMaterial({ color: 0xf2f3f5, metalness: 0.62, roughness: 0.36, envMapIntensity: 1.15, map: STEEL_TEX.map, bumpMap: STEEL_TEX.bump, bumpScale: 0.9, roughnessMap: STEEL_TEX.rough }),
   soot: new THREE.MeshStandardMaterial({ color: 0x2b2826, metalness: 0.3, roughness: 0.7 }),
 };
 // las losetas son una capa casi pegada al casco: sin este desplazamiento de profundidad se mezclan con el acero a distancia (manchas)
 shipMats.tile.polygonOffset = true; shipMats.tile.polygonOffsetFactor = -2; shipMats.tile.polygonOffsetUnits = -8;
-cylUV(shipMats.tile, 3, 9.3, 'tile');   // hexágonos de ≈0,9 m
+cylUV(shipMats.tile, 9, 3.1, 'tile');   // hexágonos de ≈0,3 m entre caras, como las losetas reales
+shipMats.flapTile = shipMats.tile.clone(); shipMats.flapSteel = shipMats.steel.clone(); cylUV(shipMats.flapTile, 9, 3.1, 'tile', true); cylUV(shipMats.flapSteel, 4, 7.3, 'ship', true);
 cylUV(shipMats.steel, 4, 7.3, 'ship');          // 4 anillos de ≈1,83 m por textura, 8 chapas por vuelta
 cylUV(shipMats.boosterSteel, 4, 7.3, 'booster');
 
@@ -224,7 +216,38 @@ cylUV(shipMats.boosterSteel, 4, 7.3, 'booster');
 const ship = new THREE.Group(); scene.add(ship);           // origen = pie de las patas
 const shipModel = new THREE.Group(); shipModel.position.y = SHIP_Y_OFF; ship.add(shipModel);
 const flaps = [];
-const AO_V = (() => { const b = new Uint8Array(b64ToBuf(window.AO_VERT_B64)); return { olm: b.subarray(0, 31445), olm_feed: b.subarray(31445, 31461), tower_cols: b.subarray(31461, 31853) }; })();
+// los modelos vienen con posiciones en 16 bits (escala en el nodo): se pasan a metros para trabajar siempre en las mismas unidades
+function geoFix(root) {
+  root.updateMatrixWorld(true);
+  root.traverse(o => { if (!o.isMesh) return; const s = o.scale, t = o.position, a = o.geometry.attributes.position; if (a.array instanceof Float32Array) return;
+    const n = a.count, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { p[i * 3] = a.getX(i) * s.x + t.x; p[i * 3 + 1] = a.getY(i) * s.y + t.y; p[i * 3 + 2] = a.getZ(i) * s.z + t.z; }
+    o.geometry.setAttribute('position', new THREE.BufferAttribute(p, 3)); o.geometry.boundingBox = o.geometry.boundingSphere = null; o.scale.set(1, 1, 1); o.position.set(0, 0, 0); });
+}
+const AO_V = (() => { const b = new Uint8Array(b64ToBuf(window.AO_VERT_B64)); return { olm: b.subarray(0, 53459), olm_feed: b.subarray(53459, 53501), tower_cols: b.subarray(53501, 54533) }; })();
+// desgaste para los materiales de las instalaciones fijas: chorreado, manchas y juntas de chapa según la posición en el mundo (no hacen falta UV)
+function weather(mat, o) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uDetT = { value: DET.c };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec4 wq = vec4(position, 1.0); vec3 wn = normal;
+      #ifdef USE_INSTANCING
+        wq = instanceMatrix * wq; wn = mat3(instanceMatrix) * wn;
+      #endif
+      vWP = (modelMatrix * wq).xyz; vWN = normalize(mat3(modelMatrix) * wn);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform sampler2D uDetT;').replace('#include <map_fragment>', `#include <map_fragment>
+      vec3 an = abs(vWN); float sd = step(an.y, 0.75); vec2 pc = an.y > 0.75 ? vWP.xz : vec2(vWP.x * an.z + vWP.z * an.x, vWP.y);
+      float st = texture2D(uDetT, vec2(pc.x / 7.0, pc.y / 60.0)).g - 0.5, bl = texture2D(uDetT, pc / 17.0).g - 0.5;
+      float cv = 1.0 + st * ${o.streak} * sd + bl * ${o.blotch};
+      ${o.seam ? `{ float fw = fwidth(pc.x) + 0.02, u = abs(fract(pc.x / ${o.seam}) - 0.5) * ${o.seam}; cv *= 1.0 - 0.2 * sd * (1.0 - smoothstep(0.03, 0.03 + fw, ${o.seam} * 0.5 - u)) * (1.0 - smoothstep(0.2, 1.0, fw)); }` : ''}
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(${o.dirt}), clamp(0.5 - st - bl, 0.0, 1.0) * ${o.dirtK}) * cv;
+      diffuseColor.rgb *= mix(vec3(0.8, 0.74, 0.65), vec3(1.0), smoothstep(0.0, 1.8, vWP.y + bl * 2.0));      // polvo y salpicaduras al pie`);
+  };
+  mat.customProgramCacheKey = () => 'wx' + JSON.stringify(o); mat.needsUpdate = true;
+}
+weather(M.white, { streak: '0.3', blotch: '0.14', dirt: '0.78, 0.69, 0.55', dirtK: '0.5' });
+weather(M.shed, { streak: '0.22', blotch: '0.12', dirt: '0.8, 0.74, 0.65', dirtK: '0.4', seam: '3.0' });
+weather(M.concrete, { streak: '0.4', blotch: '0.3', dirt: '0.78, 0.72, 0.62', dirtK: '0.4', seam: '6.0' });
+weather(M.grating, { streak: '0.3', blotch: '0.2', dirt: '0.75, 0.6, 0.48', dirtK: '0.35' });
 // hormigón de la base y de los cimientos: juntas de encofrado, chorreado vertical y hollín hacia arriba (sin UV: usa la posición)
 function siteConcrete(vc) {
   const m = new THREE.MeshStandardMaterial({ color: 0xa39f96, roughness: 0.93, vertexColors: vc });
@@ -263,7 +286,7 @@ function buildApron() {
   g.globalCompositeOperation = 'source-over';
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   const mk = (map, o) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(120, 100), new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, ...o })); m.rotation.x = -Math.PI / 2; m.position.set(-20, 0.05, 0); m.receiveShadow = true; m.renderOrder = -5; site.add(m); return m; };
-  mk(tex, {});
+  WMASK.apron = mk(tex, {}); if (SAT && SAT.on && SAT.ok) WMASK.apron.material.opacity = 0.28;
   const im = new Image(); im.onload = () => {      // la oclusión se guarda como opacidad de una capa negra
     const c2 = document.createElement('canvas'); c2.width = 300; c2.height = 250; const q = c2.getContext('2d'); q.drawImage(im, 0, 0); const d = q.getImageData(0, 0, 300, 250);
     for (let i = 0; i < d.data.length; i += 4) { d.data[i + 3] = Math.round(255 * clamp((1 - d.data[i] / 255) * 0.85, 0, 0.8)); d.data[i] = d.data[i + 1] = d.data[i + 2] = 0; } q.putImageData(d, 0, 0);
@@ -271,6 +294,7 @@ function buildApron() {
   }; im.src = 'data:image/webp;base64,' + window.AO_GROUND_B64;
 }
 function setupStarbaseGLTF(root) {
+  geoFix(root);
   buildApron();
   for (const c of [...shipModel.children]) shipModel.remove(c);
   flaps.length = 0;
@@ -281,7 +305,7 @@ function setupStarbaseGLTF(root) {
     const n = o.name || o.parent?.name || '';
     if (n === 'ship_engines') return;                       // reemplazado por motores separados (vectorizables)
     if (/^ship_/.test(n) || /^flap_/.test(n)) {
-      const mesh = new THREE.Mesh(o.geometry, n.includes('tile') ? shipMats.tile : n.includes('engine') ? shipMats.engine : shipMats.steel);
+      const mesh = new THREE.Mesh(o.geometry, n.includes('tile') ? (n.startsWith('flap_') ? shipMats.flapTile : shipMats.tile) : n.includes('engine') ? shipMats.engine : n.startsWith('flap_') ? shipMats.flapSteel : shipMats.steel);
       mesh.castShadow = true; mesh.receiveShadow = true;
       if (n.startsWith('flap_')) {
         const key = n.slice(5, 7);
@@ -345,6 +369,7 @@ function setLegs(e) { for (const l of legs) { l.tele.scale.y = 0.35 + 0.65 * e; 
 const booster = new THREE.Group(); scene.add(booster);     // origen = salida de las toberas
 const boosterModel = new THREE.Group(); booster.add(boosterModel);
 function setupBoosterGLTF(root) {
+  geoFix(root);
   root.traverse(o => {
     if (!o.isMesh) return;
     if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
@@ -566,7 +591,6 @@ const DECK = { y: 1750, th: 430, thr: 0.12, R: 24000 };
 function deckMask(x, z) { return sstep(DECK.thr, DECK.thr + 0.2, fbm(x * 0.00011 + 40, z * 0.00011 - 9, 3)); }
 // atlas de 4 cúmulos: cada uno es un relieve de lóbulos con borde de coliflor (ruido). Guarda la normal (RG), el espesor (B) y la opacidad (A),
 // así cada mancha se ilumina según de dónde viene el sol en vez de ser un borrón blanco.
-const MOVIL = /OculusBrowser|Quest|Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);   // texturas a media resolución
 const cloudTex = (() => {
   const N = MOVIL ? 128 : 256, Q = N / 256, W = N * 2, data = new Uint8Array(W * W * 4), H = new Float32Array(N * N);
   for (let v = 0; v < 4; v++) {
@@ -1406,6 +1430,7 @@ function setTOD(k) {
   scene.fog.color.setHex(T.fog); CLOUDS.fogBase.setHex(T.fog);
   scene.environmentIntensity = k === 'noche' ? 0.15 : 0.9;
   pMat.uniforms.uLight.value = k === 'noche' ? 0.25 : k === 'amanecer' || k === 'atardecer' ? 0.75 : 1;
+  for (const l of siteLights) l.visible = k === 'noche' || k === 'atardecer' || k === 'amanecer';      // de día no se calculan
   for (const l of siteLights) l.intensity = k === 'noche' ? 3000 : k === 'atardecer' || k === 'amanecer' ? 700 : 0;
   envGround.material.color.setHex(k === 'noche' ? 0x07080a : T.el < 10 ? 0x4a3e32 : 0x7a7460);
   rebuildEnv();
@@ -1664,8 +1689,8 @@ const M_LAT = 110574, M_LON = () => 111320 * Math.cos(SAT.lat0 * DEG);
 function lonLatToTile(lon, lat, z) { const n = 2 ** z, r = lat * DEG; return [(lon + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n]; }
 function tileToLonLat(x, y, z) { const n = 2 ** z; return [x / n * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) / DEG]; }
 function loadImg(url) { return new Promise((res, rej) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = rej; im.src = url; }); }
-async function loadLevel(z, tiles, onTile) {
-  const [cx, cy] = lonLatToTile(SAT.lon0, SAT.lat0, z);
+async function loadLevel(z, tiles, onTile, dN = 0, fine = false) {
+  const [cx, cy] = lonLatToTile(SAT.lon0, SAT.lat0 + dN / M_LAT, z);
   const x0 = Math.floor(cx - tiles / 2), y0 = Math.floor(cy - tiles / 2);
   const cv = document.createElement('canvas'); cv.width = cv.height = tiles * 256;
   const g = cv.getContext('2d'); g.fillStyle = '#6c6a5a'; g.fillRect(0, 0, cv.width, cv.height);
@@ -1675,11 +1700,15 @@ async function loadLevel(z, tiles, onTile) {
     jobs.push(loadImg(TILE_URL(z, x0 + i, y0 + j)).then(im => { g.drawImage(im, i * 256, j * 256); onTile(); }).catch(() => { fails++; onTile(); }));
   }
   await Promise.all(jobs);
+  if (fine) for (let j = 0; j < tiles; j++) for (let i = 0; i < tiles; i++) {      // donde no hay imagen a este zoom el servicio manda un cartel gris: se borra y queda el nivel siguiente
+    const d = g.getImageData(i * 256 + 8, j * 256 + 8, 48, 48).data; let gray = 0; for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - d[k + 1]) < 3 && Math.abs(d[k] - d[k + 2]) < 3 && d[k] > 195 && d[k] < 215) gray++;
+    if (gray > 2200) g.clearRect(i * 256, j * 256, 256, 256);
+  }
   if (fails > tiles * tiles * 0.5) throw new Error('sin conexión con el servicio de imágenes');
   const [lonW, latN] = tileToLonLat(x0, y0, z), [lonE, latS] = tileToLonLat(x0 + tiles, y0 + tiles, z);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
-  return { z, cv, tex, px: g.getImageData(0, 0, cv.width, cv.height).data, size: cv.width,
+  return { z, cv, tex, px: fine ? null : g.getImageData(0, 0, cv.width, cv.height).data, size: cv.width,
     eMin: (lonW - SAT.lon0) * M_LON(), eMax: (lonE - SAT.lon0) * M_LON(), nMin: (latS - SAT.lat0) * M_LAT, nMax: (latN - SAT.lat0) * M_LAT };
 }
 // mundo (x, z) → coordenadas de mapa (este, norte) en metros respecto del OLM-A
@@ -1727,10 +1756,12 @@ if (uDetL > 0.5) {
   float nearW = 1.0 - smoothstep(70.0, 380.0, gd), midW = 1.0 - smoothstep(900.0, 4500.0, gd);
   if (midW > 0.0) {
     vec3 b = diffuseColor.rgb; float L = dot(b, vec3(0.3, 0.59, 0.11));
+    if (uSat > 0.5) L /= uGain;
     float veg = smoothstep(-0.02, 0.05, (b.g - b.r) / max(L, 0.02) + 0.03);            // verdoso → matas
     float wet = (1.0 - smoothstep(0.07, 0.17, L)) * (1.0 - veg);                         // oscuro → barro
     vec2 r2 = vec2(vSatW.x * 0.8 - vSatW.y * 0.6, vSatW.x * 0.6 + vSatW.y * 0.8);
     float m = (texture2D(uDetT, r2 / 143.0).g - 0.5) * 0.55 + (texture2D(uDetT, vSatW / 31.0).g - 0.5) * 0.5;
+    m *= mix(1.0, 0.22, step(0.5, uSat));                                               // con foto, la variación grande ya viene en la imagen
     b *= 1.0 + m * midW * 0.75;
     b = mix(b, b * vec3(1.07, 1.0, 0.9), clamp(m, 0.0, 0.5) * midW);
     if (nearW > 0.0) {
@@ -1745,7 +1776,7 @@ if (uDetL > 0.5) {
   }
 }`;
 const satU = { uSat: { value: 0 }, uSatOrigin: { value: new THREE.Vector2() }, uSatRot: { value: 0 },
-  uDetT: { value: DET.c }, uDetN: { value: DET.n }, uDetL: { value: 1 }, uCsTex: { value: null }, uCsK: { value: 0 }, uL0: { value: null }, uL1: { value: null }, uL2: { value: null }, uL3: { value: null }, uL4: { value: null }, uB0: { value: new THREE.Vector4() }, uB1: { value: new THREE.Vector4() }, uB2: { value: new THREE.Vector4() }, uB3: { value: new THREE.Vector4() }, uB4: { value: new THREE.Vector4() } };
+  uLf: { value: null }, uBf: { value: new THREE.Vector4(0, 1, 0, 1) }, uFine: { value: 0 }, uGain: { value: 3.4 }, uDetT: { value: DET.c }, uDetN: { value: DET.n }, uDetL: { value: 1 }, uCsTex: { value: null }, uCsK: { value: 0 }, uL0: { value: null }, uL1: { value: null }, uL2: { value: null }, uL3: { value: null }, uL4: { value: null }, uB0: { value: new THREE.Vector4() }, uB1: { value: new THREE.Vector4() }, uB2: { value: new THREE.Vector4() }, uB3: { value: new THREE.Vector4() }, uB4: { value: new THREE.Vector4() } };
 function patchSatMaterial(mat, extra = '', after = '', far = false) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, satU);
@@ -1753,7 +1784,7 @@ function patchSatMaterial(mat, extra = '', after = '', far = false) {
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSatW = (modelMatrix * vec4(transformed, 1.0)).xz; vSatY = (modelMatrix * vec4(transformed, 1.0)).y;' + (far ? '\nvSea = aSea;' : ''));
     if (far) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSea; varying float vSea;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec2 vSatW; varying float vSatY; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2, uL3, uL4, uWMask, uCsTex, uDetT, uDetN; uniform float uCsK, uDetL; uniform vec4 uB0, uB1, uB2, uB3, uB4;${far ? ' varying float vSea;' : ''}
+varying vec2 vSatW; varying float vSatY; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2, uL3, uL4, uWMask, uCsTex, uDetT, uDetN${far ? '' : ', uLf'}; uniform vec4 uBf; uniform float uCsK, uDetL, uFine, uGain; uniform vec4 uB0, uB1, uB2, uB3, uB4;${far ? ' varying float vSea;' : ''}
 float satW(vec2 uv){ vec2 d = min(uv, 1.0 - uv); return smoothstep(0.0, 0.08, min(d.x, d.y)); }
 vec2 satUV(vec2 en, vec4 B){ return vec2((en.x - B.x) / (B.y - B.x), (en.y - B.z) / (B.w - B.z)); }`)
       .replace('#include <map_fragment>', `${extra}
@@ -1769,7 +1800,8 @@ if (uSat > 0.5) {
   col = mix(col, texture2D(uL2, clamp(u2, 0.0, 1.0)).rgb, satW(u2));
   col = mix(col, texture2D(uL1, clamp(u1, 0.0, 1.0)).rgb, satW(u1));
   col = mix(col, texture2D(uL0, clamp(u0, 0.0, 1.0)).rgb, satW(u0));
-  diffuseColor.rgb = mix(diffuseColor.rgb, col * 1.15, w2);
+  ${far ? '' : `if (uFine > 0.5) { vec2 uf = satUV(en, uBf); vec4 cf = texture2D(uLf, clamp(uf, 0.0, 1.0)); col = mix(col, cf.rgb / max(cf.a, 0.01), satW(uf) * step(0.99, cf.a)); }`}
+  diffuseColor.rgb = mix(diffuseColor.rgb, col * uGain, w2);
   ${after}
 }
 ${far ? '' : DET_GLSL}
@@ -1798,6 +1830,7 @@ function updateSatUniforms() {
   satU.uSat.value = SAT.on && SAT.ok ? 1 : 0;
   satU.uSatOrigin.value.set(SITE.x + SAT.offE, SITE.z - SAT.offN);
   satU.uSatRot.value = SAT.rot * DEG;
+  if (SAT.fine) { const L = SAT.fine; satU.uLf.value = L.tex; satU.uBf.value.set(L.eMin, L.eMax, L.nMin, L.nMax); satU.uFine.value = 1; }
   SAT.levels.forEach((L, i) => { satU['uL' + i].value = L.tex; satU['uB' + i].value.set(L.eMin, L.eMax, L.nMin, L.nMax); });
 }
 // alturas y máscara de agua a partir de la foto
@@ -1852,10 +1885,11 @@ function restoreProceduralTerrain() {
 async function setSatellite(on) {
   SAT.on = on;
   if (on && !SAT.ok && !SAT.loading) {
-    SAT.loading = true; let done = 0; const total = 100 + 64 + 36 + 36 + 36;
+    SAT.loading = true; let done = 0; const FT = MOVIL ? 8 : 12, total = 100 + 64 + 36 + 36 + 36 + FT * FT;
     const prog = () => { done++; if (done % 10 === 0 || done === total) toast(`Descargando foto satelital… ${Math.round(done / total * 100)} %`); };
     try {
       SAT.levels = [await loadLevel(17, 10, prog), await loadLevel(15, 8, prog), await loadLevel(12, 6, prog), await loadLevel(10, 6, prog), await loadLevel(8, 6, prog)];
+      try { SAT.fine = await loadLevel(19, FT, prog, -60, true); } catch (e) { SAT.fine = null; }      // zoom 19: 0,27 m por píxel alrededor de las plataformas
       SAT.ok = true; toast('Foto satelital lista');
     } catch (e) { SAT.on = false; toast('No se pudo bajar la foto satelital (' + e.message + '). Sigue el terreno procedural.'); }
     SAT.loading = false;
@@ -1867,6 +1901,8 @@ function applySat() {
   updateSatUniforms();
   if (active) rebuildTerrainFromSat(); else restoreProceduralTerrain();
   if (scrubMesh) scrubMesh.visible = !active;
+  for (const o of WMASK.slabs || []) o.visible = !active;          // con foto, el piso real ya se ve en la imagen
+  if (WMASK.apron) WMASK.apron.material.opacity = active ? 0.28 : 1;
   $('satCredit').style.display = active ? '' : 'none';
   WMASK.uSat.value = active ? 1 : 0; if (WMASK.foam) WMASK.foam.visible = !active;
 }
@@ -2198,6 +2234,7 @@ function camNear(cam, lo, hi) { const h = cam.position.y - Math.max(groundAt(cam
 function renderPipTo(w, h, cam = pipCam) {
   const sc = pMat.uniforms.uScale.value; pMat.uniforms.uScale.value = h * 0.5 / Math.tan(cam.fov * DEG / 2);
   _skyP.copy(sky.position); sky.position.copy(cam.position);
+  const tdV = towerLOD.detail && towerLOD.detail.visible; if (tdV) { towerLOD.detail.visible = false; towerLOD.basic.visible = true; }      // en las ventanas chicas alcanza la torre simple
   const su = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;     // reutiliza las sombras del cuadro principal
   if (cam === obCam) {
     // 1) paisaje sin el vehículo, plano cercano según la altura  2) vehículo encima con plano cercano de 0,3 m
@@ -2212,6 +2249,7 @@ function renderPipTo(w, h, cam = pipCam) {
     renderer.render(scene, cam);
   }
   renderer.shadowMap.autoUpdate = su;
+  if (tdV) { towerLOD.detail.visible = true; towerLOD.basic.visible = false; }
   sky.position.copy(_skyP); pMat.uniforms.uScale.value = sc;
 }
 function renderPip() {
@@ -2302,6 +2340,7 @@ function drawVrCaps() {
 // Nave: los 3 Raptor de nivel del mar giran sobre su cardán; los de vacío son fijos. Booster: los 13 centrales giran, los 20 exteriores son fijos.
 const shipGim = [], boosterGim = []; let chkS = false, chkB = false;
 function setupEngines(root, kind) {
+  geoFix(root);
   root.traverse(o => {
     if (!o.isMesh) return;
     if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
@@ -2879,7 +2918,7 @@ setTOD('tarde');
 restart(false);
 setView(8);
 renderer.setAnimationLoop(frame);
-window.__dbg = { fx: k => { camMode = k; }, suelo: k => { sueloMode = k; applySuelo(); }, halo: () => [shipHalo.visible, +shipHalo.userData.op.toFixed(2), +shipHalo.scale.x.toFixed(1), shipHalo.userData.streak.visible, shipHalo.userData.streak.material.opacity, shipHalo.material.opacity], place: () => { vrDock = null; vrDockUntil = 0; vrMenu.visible = true; vrMenuAnchor = null; placeVrPanels(0.016); return [infoPanel, capPanel, telePanel, pipPanel, obPanel, vrMenu].map(m => m.position.toArray().map(v => +v.toFixed(2)).join(",")); }, hull: () => [hullBurnS, hullBurnB, HULL_U.sootS.value, HULL_U.sootB.value], hullBase: (sb, bb) => { HULL_SOOT.s0 = sb; HULL_SOOT.b0 = bb; resetHullWear(); }, clouds: () => ({ CLOUDS, deckMask, DECK, CSH, cloudVeil, cloudDensityAt }), views: () => VIEWS, torre: () => ({ mode: torreMode, detail: !!towerLOD.detail?.visible, basic: !!towerLOD.basic?.visible, down: torreDown, dev: DEV, tris: { basic: towerLOD.basic ? towerLOD.basic.count * 12 : 0, detail: towerLOD.detail ? towerLOD.detail.children.reduce((s, c) => s + (c.geometry.index.count / 3) * (c.count || 1), 0) : 0 } }), setTorre: k => { torreMode = k; torreDown = false; applyTorre(); }, tp: () => trailPts, spawnT: (...a) => spawnT(...a), trailP: () => { const o = []; for (let i = 0; i < TN && o.length < 4; i += 37) if (tMax[i] > 0) o.push([tPos[i*3]|0, tPos[i*3+1]|0, tPos[i*3+2]|0, +tSize[i].toFixed(1), +tAlpha[i].toFixed(2)]); return [booster.position.toArray().map(v => v|0), o, particles.visible, trailPts.visible]; }, cam: () => camera, trailN: () => [tMax.filter(x => x > 0).length, heatGlow.material.opacity, B ? B.nEng : -1, B ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0], veh: () => ({ THREE, ship, booster, env: scene.environment }), gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
+window.__dbg = { satU, sat: () => SAT, fx: k => { camMode = k; }, suelo: k => { sueloMode = k; applySuelo(); }, halo: () => [shipHalo.visible, +shipHalo.userData.op.toFixed(2), +shipHalo.scale.x.toFixed(1), shipHalo.userData.streak.visible, shipHalo.userData.streak.material.opacity, shipHalo.material.opacity], place: () => { vrDock = null; vrDockUntil = 0; vrMenu.visible = true; vrMenuAnchor = null; placeVrPanels(0.016); return [infoPanel, capPanel, telePanel, pipPanel, obPanel, vrMenu].map(m => m.position.toArray().map(v => +v.toFixed(2)).join(",")); }, hull: () => [hullBurnS, hullBurnB, HULL_U.sootS.value, HULL_U.sootB.value], hullBase: (sb, bb) => { HULL_SOOT.s0 = sb; HULL_SOOT.b0 = bb; resetHullWear(); }, clouds: () => ({ CLOUDS, deckMask, DECK, CSH, cloudVeil, cloudDensityAt }), views: () => VIEWS, torre: () => ({ mode: torreMode, detail: !!towerLOD.detail?.visible, basic: !!towerLOD.basic?.visible, down: torreDown, dev: DEV, tris: { basic: towerLOD.basic ? towerLOD.basic.count * 12 : 0, detail: towerLOD.detail ? towerLOD.detail.children.reduce((s, c) => s + (c.geometry.index.count / 3) * (c.count || 1), 0) : 0 } }), setTorre: k => { torreMode = k; torreDown = false; applyTorre(); }, tp: () => trailPts, spawnT: (...a) => spawnT(...a), trailP: () => { const o = []; for (let i = 0; i < TN && o.length < 4; i += 37) if (tMax[i] > 0) o.push([tPos[i*3]|0, tPos[i*3+1]|0, tPos[i*3+2]|0, +tSize[i].toFixed(1), +tAlpha[i].toFixed(2)]); return [booster.position.toArray().map(v => v|0), o, particles.visible, trailPts.visible]; }, cam: () => camera, trailN: () => [tMax.filter(x => x > 0).length, heatGlow.material.opacity, B ? B.nEng : -1, B ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0], veh: () => ({ THREE, ship, booster, env: scene.environment }), gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
   get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, setOb, OB_MOUNT, caption, aimErr: () => { const k = focusVeh(), c = vehCenter(k); camera.getWorldPosition(camW); const d = c.clone().sub(camW).normalize(), f = new THREE.Vector3(); camera.getWorldDirection(f); return { k, errDeg: (Math.acos(Math.min(1, d.dot(f))) / DEG).toFixed(3), fov: camera.fov.toFixed(3), zoom: zoom.toFixed(1), follow: followMode, manual: (manualLookUntil - tWall).toFixed(1) }; }, shock: () => { triggerShock(shockS); triggerShock(shockB, booster.position.y); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,

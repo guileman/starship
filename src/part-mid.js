@@ -248,8 +248,11 @@ water.material.depthWrite = false; water.renderOrder = -10;
       .replace('void main() {', `void main() {
   vec2 muv = vec2((vWXZ.x - (${X0}.0)) / ${X1 - X0}.0, (vWXZ.y - (${Z0}.0)) / ${Z1 - Z0}.0);
   bool inside = muv.x > 0.0 && muv.x < 1.0 && muv.y > 0.0 && muv.y < 1.0;
-  if (inside && texture2D(uMask, muv).r > 0.5) discard;
-  if (!inside && uSatOnW < 0.5 && vWXZ.x < coastF(vWXZ.y)) discard;   // con foto: el agua sigue debajo de toda la tierra lejana`);
+  // el agua pasa un poco por debajo de la orilla (se pinta primero y la tierra la tapa): así no quedan huecos en el borde ni en la rompiente
+  if (inside && texture2D(uMask, muv).r > 0.97 && !(uSatOnW > 0.5 && vWXZ.x - coastF(vWXZ.y) > 20.0)) discard;
+  if (!inside && uSatOnW < 0.5 && vWXZ.x < coastF(vWXZ.y)) discard;   // con foto: el agua sigue debajo de toda la tierra lejana`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  { float off = vWXZ.x - coastF(vWXZ.y); diffuseColor.rgb = mix(vec3(0.05, 0.25, 0.17), diffuseColor.rgb, smoothstep(-200.0, 3800.0, off + 260.0 * sin(vWXZ.y / 610.0) * sin(vWXZ.x / 370.0))); }      // agua costera verdosa que se aclara hacia el azul mar adentro`);
   };
   // tierra lejana fuera de la grilla del terreno (oeste, norte y sur), para que el horizonte sea continuo
   // textura única de 160 × 160 km con el mismo patrón que el borde de la grilla (colores en lineal → se guardan como sRGB)

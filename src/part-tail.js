@@ -1736,7 +1736,7 @@ function samplePx(L, e, n) {
 // agua en la foto: azul/verde azulado, o muy oscura y sin dominante verde (el mar abierto en Esri suele verse casi negro)
 function isWaterPx(c) { const [r, g, b] = c, lum = (r + g + b) / 3; return ((b - r) > 12 && (g - r) > -4) || (lum < 70 && b >= r - 2 && b >= g - 8); }
 // mar abierto (1), franja de playa y rompiente (0) o decidir por color (-1)
-function seaByCoast(x, z) { if (Math.abs(z) > 9400) return -1; const d = x - coastX(z); return d > 95 + 70 * fbm(x * 0.006, z * 0.006, 3) ? 1 : d > -160 ? 0 : -1; }
+function seaByCoast(x, z) { if (Math.abs(z) > 9400) return -1; const d = x - coastX(z); return d > 175 ? 1 : d > -160 ? 0 : -1; }
 function sampleBest(x, z) { const [e, n] = worldToMap(x, z); for (const L of SAT.levels) { const c = samplePx(L, e, n); if (c) return c; } return null; }
 // uniforms compartidos por el terreno y la tierra lejana
 // detalle del suelo de cerca, todo procedural y repetible sin costuras. Color: R arena fina, G matas, B grietas de barro seco, A piedras. Normales: RG del relieve fino.
@@ -1797,7 +1797,8 @@ function patchSatMaterial(mat, extra = '', after = '', far = false) {
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSatW = (modelMatrix * vec4(transformed, 1.0)).xz; vSatY = (modelMatrix * vec4(transformed, 1.0)).y;' + (far ? '\nvSea = aSea;' : ''));
     if (far) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSea; varying float vSea;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec2 vSatW; varying float vSatY; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2, uL3, uL4, uWMask, uCsTex, uDetT, uDetN${far ? '' : ', uLf'}; uniform vec4 uBf; uniform vec3 uMatch; uniform float uCsK, uDetL, uFine, uGain; uniform vec4 uB0, uB1, uB2, uB3, uB4;${far ? ' varying float vSea;' : ''}
+varying vec2 vSatW; varying float vSatY; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2, uL3, uL4, uWMask, uCsTex, uDetT, uDetN${far ? '' : ', uLf'}; uniform vec4 uBf; uniform vec3 uMatch; uniform float uCsK, uDetL, uFine, uGain;
+${far ? '' : COAST_GLSL} uniform vec4 uB0, uB1, uB2, uB3, uB4;${far ? ' varying float vSea;' : ''}
 float satW(vec2 uv){ vec2 d = min(uv, 1.0 - uv); return smoothstep(0.0, 0.08, min(d.x, d.y)); }
 vec2 satUV(vec2 en, vec4 B){ return vec2((en.x - B.x) / (B.y - B.x), (en.y - B.z) / (B.w - B.z)); }`)
       .replace('#include <map_fragment>', `${extra}
@@ -1816,13 +1817,15 @@ if (uSat > 0.5) {
   col *= mix(vec3(1.0), uMatch, satW(u1));
   ${far ? '' : `if (uFine > 0.5) { vec2 uf = satUV(en, uBf); vec4 cf = texture2D(uLf, clamp(uf, 0.0, 1.0)); col = mix(col, cf.rgb / max(cf.a, 0.01), satW(uf) * step(0.99, cf.a)
     * (1.0 - smoothstep(0.0, 70.0, length(max(abs(en - vec2(-165.0, 62.0)) - vec2(275.0, 118.0), 0.0))))); }`}   // la foto nueva solo se usa en el recinto de lanzamiento: afuera tiene bruma
+  ${far ? '' : `{ float off = vSatW.x - coastF(vSatW.y), p = smoothstep(35.0, 165.0, off);      // la rompiente de la foto se deshace en el mar simulado
+    if (p > 0.0 && abs(vSatW.y) < 9300.0 && texture2D(uDetT, vSatW / 83.0).g * 0.55 + texture2D(uDetT, vSatW / 19.0).g * 0.3 + texture2D(uDetT, vSatW / 5.0).r * 0.15 < p * 0.95 + 0.02) discard; }`}
   diffuseColor.rgb = mix(diffuseColor.rgb, col * uGain, w2);
   ${after}
 }
 ${far ? '' : DET_GLSL}
 if (uCsK > 0.0) { vec2 cq = (vSatW - vec2(${0}.0, ${SITE.z}.0)) / ${2 * CSH.half}.0 + 0.5;
   if (cq.x > 0.0 && cq.x < 1.0 && cq.y > 0.0 && cq.y < 1.0) diffuseColor.rgb *= 1.0 - uCsK * texture2D(uCsTex, cq).r; }`);
-    if (!far) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(gN.x, 0.0, gN.y, 0.0)).xyz);');
+    if (!far) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (uSat > 0.5) normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);\nnormal = normalize(normal + (viewMatrix * vec4(gN.x, 0.0, gN.y, 0.0)).xyz);');
   };
   mat.needsUpdate = true;
 }

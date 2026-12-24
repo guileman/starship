@@ -173,7 +173,7 @@
 <div id="caps"></div>
 <div id="pip" title="Clic: cambiar de vehículo"><b id="pipT">● Persecución</b><span id="pipL"></span><em id="pipX" title="Cerrar (P)">×</em></div>
 <div id="obw" title="Clic: cambiar de vehículo"><b>● Onboard</b><span id="obL"></span><em id="obX" title="Cerrar (O)">×</em></div>
-<div id="satCredit" style="display:none;position:fixed;right:14px;bottom:6px;font-size:10.5px;color:#cfd6df;text-shadow:0 1px 2px #000">Imágenes © Esri, Maxar, Earthstar Geographics</div>
+<div id="satCredit" style="display:none;position:fixed;right:14px;bottom:6px;font-size:10.5px;color:#cfd6df;text-shadow:0 1px 2px #000">Imágenes: USGS The National Map / USDA NAIP · © Esri, Maxar, Earthstar Geographics</div>
 <div id="views" title=""></div>
 <div id="missionBar"><div id="missions"></div><span class="sep"></span><button id="bRestart" title="Reiniciar (R)">⟲ Reiniciar</button><button id="bNear" title="(G)">⏭ Cerca del encendido</button></div>
 <div id="side">
@@ -270,4 +270,5 @@ import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 

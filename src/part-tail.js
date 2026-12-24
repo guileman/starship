@@ -1361,9 +1361,9 @@ const VIEWS = [
   { name: 'Cámara en la torre — 90 m', pos: [TOWER_X, 90, twFaceZ + 3], look: [0, 30, -100] },
   { name: 'Cámara en el chopstick', chop: true, look: [0, 75, SITE.z] },
   { name: 'Cámara en la azotea — 146 m', pos: [TOWER_X + 2, TOWER_TOP, SITE.z + 6], look: [0, 0, -100] },
-  { name: 'Playa de Boca Chica (1,2 km)', pos: [1180, null, 160], look: [0, 60, -100], ground: true, beach: true },
+  { name: 'Playa de Boca Chica (500 m)', pos: [488, null, 60], look: [0, 60, -100], ground: true, beach: true },
   { name: 'Prensa — Highway 4 (4 km)', pos: [-4000, null, ROAD_Z + 18], look: [0, 80, -130], ground: true, press: true },
-  { name: 'Público — South Padre Island (8 km)', pos: [-130, null, -8480], look: [0, 180, -260], ground: true, press: true },
+  { name: 'Público — South Padre Island (8 km)', pos: [70, null, -8480], look: [0, 180, -260], ground: true, press: true },
   { name: 'Prensa 2 — 90° antihorario (4 km)', pos: [-612, null, 3870], look: [0, 80, -130], ground: true, press: true, land: true },
   { name: 'Persecución — nave', chase: 'ship' },
   { name: 'Persecución — booster', chase: 'booster' },
@@ -1401,7 +1401,7 @@ function setView(i) {
 }
 function groundAt(x, z) {
   if (x * x + z * z < 625) return 0.15;
-  if (SAT && SAT.on && SAT.ok) { if (siteMask(x, z) > 0.5) return 0; const c = sampleBest(x, z); return c && isWaterPx(c) ? -1.2 : 0.45; }
+  if (SAT && SAT.on && SAT.ok) { if (siteMask(x, z) > 0.5) return 0; const sc = seaByCoast(x, z); if (sc >= 0) return sc ? -1.2 : 0.45; const c = sampleBest(x, z); return c && isWaterPx(c) ? -1.2 : 0.45; }
   return Math.max(terrainH(x, z), -1.2);
 }
 
@@ -1689,7 +1689,9 @@ const M_LAT = 110574, M_LON = () => 111320 * Math.cos(SAT.lat0 * DEG);
 function lonLatToTile(lon, lat, z) { const n = 2 ** z, r = lat * DEG; return [(lon + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n]; }
 function tileToLonLat(x, y, z) { const n = 2 ** z; return [x / n * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) / DEG]; }
 function loadImg(url) { return new Promise((res, rej) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = rej; im.src = url; }); }
-async function loadLevel(z, tiles, onTile, dN = 0, fine = false) {
+// ortofoto NAIP del USGS (dominio público, sin nubes, ~1 m de origen y 2,1 m en el zoom 16, que es el máximo del servicio); si falta un mosaico se usa Esri
+const USGS_URL = (z, x, y) => `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`;
+async function loadLevel(z, tiles, onTile, dN = 0, fine = false, usgs = false) {
   const [cx, cy] = lonLatToTile(SAT.lon0, SAT.lat0 + dN / M_LAT, z);
   const x0 = Math.floor(cx - tiles / 2), y0 = Math.floor(cy - tiles / 2);
   const cv = document.createElement('canvas'); cv.width = cv.height = tiles * 256;
@@ -1697,7 +1699,7 @@ async function loadLevel(z, tiles, onTile, dN = 0, fine = false) {
   let fails = 0;
   const jobs = [];
   for (let j = 0; j < tiles; j++) for (let i = 0; i < tiles; i++) {
-    jobs.push(loadImg(TILE_URL(z, x0 + i, y0 + j)).then(im => { g.drawImage(im, i * 256, j * 256); onTile(); }).catch(() => { fails++; onTile(); }));
+    jobs.push((usgs ? loadImg(USGS_URL(z, x0 + i, y0 + j)).catch(() => loadImg(TILE_URL(z, x0 + i, y0 + j))) : loadImg(TILE_URL(z, x0 + i, y0 + j))).then(im => { g.drawImage(im, i * 256, j * 256); onTile(); }).catch(() => { fails++; onTile(); }));
   }
   await Promise.all(jobs);
   if (fine) for (let j = 0; j < tiles; j++) for (let i = 0; i < tiles; i++) {      // donde no hay imagen a este zoom el servicio manda un cartel gris: se borra y queda el nivel siguiente
@@ -1710,6 +1712,15 @@ async function loadLevel(z, tiles, onTile, dN = 0, fine = false) {
   tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
   return { z, cv, tex, px: fine ? null : g.getImageData(0, 0, cv.width, cv.height).data, size: cv.width,
     eMin: (lonW - SAT.lon0) * M_LON(), eMax: (lonE - SAT.lon0) * M_LON(), nMin: (latS - SAT.lat0) * M_LAT, nMax: (latN - SAT.lat0) * M_LAT };
+}
+// iguala el tono de la ortofoto con el de la foto nueva: compara la arena que se ve en las dos, al este del recinto
+function matchFine() {
+  const F = SAT.fine, L = SAT.levels[0], g = F.cv.getContext('2d'), a = [0, 0, 0], b = [0, 0, 0]; let n = 0; const lin = v => Math.pow(v / 255, 2.2);
+  for (let e = 60; e < 300; e += 6) for (let m = -210; m < -60; m += 6) {
+    const c = samplePx(L, e, m), u = (e - F.eMin) / (F.eMax - F.eMin) * F.size, v = (F.nMax - m) / (F.nMax - F.nMin) * F.size; if (!c || u < 0 || v < 0 || u >= F.size || v >= F.size) continue;
+    const d = g.getImageData(u | 0, v | 0, 1, 1).data; if (d[3] < 250) continue; for (let k = 0; k < 3; k++) { a[k] += lin(d[k]); b[k] += lin(c[k]); } n++;
+  }
+  if (n > 200) satU.uMatch.value.set(...[0, 1, 2].map(k => clamp(a[k] / b[k], 0.75, 1.6)));
 }
 // mundo (x, z) → coordenadas de mapa (este, norte) en metros respecto del OLM-A
 function worldToMap(x, z) {
@@ -1724,6 +1735,8 @@ function samplePx(L, e, n) {
 }
 // agua en la foto: azul/verde azulado, o muy oscura y sin dominante verde (el mar abierto en Esri suele verse casi negro)
 function isWaterPx(c) { const [r, g, b] = c, lum = (r + g + b) / 3; return ((b - r) > 12 && (g - r) > -4) || (lum < 70 && b >= r - 2 && b >= g - 8); }
+// mar abierto (1), franja de playa y rompiente (0) o decidir por color (-1)
+function seaByCoast(x, z) { if (Math.abs(z) > 9400) return -1; const d = x - coastX(z); return d > 95 + 70 * fbm(x * 0.006, z * 0.006, 3) ? 1 : d > -160 ? 0 : -1; }
 function sampleBest(x, z) { const [e, n] = worldToMap(x, z); for (const L of SAT.levels) { const c = samplePx(L, e, n); if (c) return c; } return null; }
 // uniforms compartidos por el terreno y la tierra lejana
 // detalle del suelo de cerca, todo procedural y repetible sin costuras. Color: R arena fina, G matas, B grietas de barro seco, A piedras. Normales: RG del relieve fino.
@@ -1776,7 +1789,7 @@ if (uDetL > 0.5) {
   }
 }`;
 const satU = { uSat: { value: 0 }, uSatOrigin: { value: new THREE.Vector2() }, uSatRot: { value: 0 },
-  uLf: { value: null }, uBf: { value: new THREE.Vector4(0, 1, 0, 1) }, uFine: { value: 0 }, uGain: { value: 3.4 }, uDetT: { value: DET.c }, uDetN: { value: DET.n }, uDetL: { value: 1 }, uCsTex: { value: null }, uCsK: { value: 0 }, uL0: { value: null }, uL1: { value: null }, uL2: { value: null }, uL3: { value: null }, uL4: { value: null }, uB0: { value: new THREE.Vector4() }, uB1: { value: new THREE.Vector4() }, uB2: { value: new THREE.Vector4() }, uB3: { value: new THREE.Vector4() }, uB4: { value: new THREE.Vector4() } };
+  uLf: { value: null }, uBf: { value: new THREE.Vector4(0, 1, 0, 1) }, uFine: { value: 0 }, uMatch: { value: new THREE.Vector3(1.25, 1.1, 1.0) }, uGain: { value: 3.0 }, uDetT: { value: DET.c }, uDetN: { value: DET.n }, uDetL: { value: 1 }, uCsTex: { value: null }, uCsK: { value: 0 }, uL0: { value: null }, uL1: { value: null }, uL2: { value: null }, uL3: { value: null }, uL4: { value: null }, uB0: { value: new THREE.Vector4() }, uB1: { value: new THREE.Vector4() }, uB2: { value: new THREE.Vector4() }, uB3: { value: new THREE.Vector4() }, uB4: { value: new THREE.Vector4() } };
 function patchSatMaterial(mat, extra = '', after = '', far = false) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, satU);
@@ -1784,7 +1797,7 @@ function patchSatMaterial(mat, extra = '', after = '', far = false) {
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSatW = (modelMatrix * vec4(transformed, 1.0)).xz; vSatY = (modelMatrix * vec4(transformed, 1.0)).y;' + (far ? '\nvSea = aSea;' : ''));
     if (far) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSea; varying float vSea;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec2 vSatW; varying float vSatY; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2, uL3, uL4, uWMask, uCsTex, uDetT, uDetN${far ? '' : ', uLf'}; uniform vec4 uBf; uniform float uCsK, uDetL, uFine, uGain; uniform vec4 uB0, uB1, uB2, uB3, uB4;${far ? ' varying float vSea;' : ''}
+varying vec2 vSatW; varying float vSatY; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2, uL3, uL4, uWMask, uCsTex, uDetT, uDetN${far ? '' : ', uLf'}; uniform vec4 uBf; uniform vec3 uMatch; uniform float uCsK, uDetL, uFine, uGain; uniform vec4 uB0, uB1, uB2, uB3, uB4;${far ? ' varying float vSea;' : ''}
 float satW(vec2 uv){ vec2 d = min(uv, 1.0 - uv); return smoothstep(0.0, 0.08, min(d.x, d.y)); }
 vec2 satUV(vec2 en, vec4 B){ return vec2((en.x - B.x) / (B.y - B.x), (en.y - B.z) / (B.w - B.z)); }`)
       .replace('#include <map_fragment>', `${extra}
@@ -1800,7 +1813,9 @@ if (uSat > 0.5) {
   col = mix(col, texture2D(uL2, clamp(u2, 0.0, 1.0)).rgb, satW(u2));
   col = mix(col, texture2D(uL1, clamp(u1, 0.0, 1.0)).rgb, satW(u1));
   col = mix(col, texture2D(uL0, clamp(u0, 0.0, 1.0)).rgb, satW(u0));
-  ${far ? '' : `if (uFine > 0.5) { vec2 uf = satUV(en, uBf); vec4 cf = texture2D(uLf, clamp(uf, 0.0, 1.0)); col = mix(col, cf.rgb / max(cf.a, 0.01), satW(uf) * step(0.99, cf.a)); }`}
+  col *= mix(vec3(1.0), uMatch, satW(u1));
+  ${far ? '' : `if (uFine > 0.5) { vec2 uf = satUV(en, uBf); vec4 cf = texture2D(uLf, clamp(uf, 0.0, 1.0)); col = mix(col, cf.rgb / max(cf.a, 0.01), satW(uf) * step(0.99, cf.a)
+    * (1.0 - smoothstep(0.0, 70.0, length(max(abs(en - vec2(-165.0, 62.0)) - vec2(275.0, 118.0), 0.0))))); }`}   // la foto nueva solo se usa en el recinto de lanzamiento: afuera tiene bruma
   diffuseColor.rgb = mix(diffuseColor.rgb, col * uGain, w2);
   ${after}
 }
@@ -1837,7 +1852,7 @@ function updateSatUniforms() {
 function rebuildTerrainFromSat() {
   const geo = terrain.geometry, pos = geo.attributes.position.array, col = geo.attributes.color.array, o = terrain.userData.orig;
   const n = pos.length / 3, N = Math.round(Math.sqrt(n)), wet = new Float32Array(n);
-  for (let k = 0; k < n; k++) { const c = sampleBest(o.pos[k * 3], o.pos[k * 3 + 2]); wet[k] = c ? (isWaterPx(c) ? 1 : 0) : (o.pos[k * 3 + 1] < -1.2 ? 1 : 0); }
+  for (let k = 0; k < n; k++) { const c = sampleBest(o.pos[k * 3], o.pos[k * 3 + 2]); const sc = seaByCoast(o.pos[k * 3], o.pos[k * 3 + 2]); wet[k] = sc >= 0 ? sc : c ? (isWaterPx(c) ? 1 : 0) : (o.pos[k * 3 + 1] < -1.2 ? 1 : 0); }
   // suavizado 3×3 (dos pasadas) para que la costa no quede escalonada
   let a = wet, b = new Float32Array(n);
   for (let pass = 0; pass < 2; pass++) {
@@ -1863,6 +1878,7 @@ function rebuildTerrainFromSat() {
     let wet = 0, cnt = 0;
     for (const [ox, oz] of [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12], [9, 9], [-9, -9], [9, -9], [-9, 9]]) { const cc = sampleBest(x + ox, z + oz); if (cc) { cnt++; if (isWaterPx(cc)) wet++; } }
     W.data[j * W.N + i] = cnt ? (wet / cnt > 0.2 ? 0 : 255) : W.orig[j * W.N + i];
+    { const sc = seaByCoast(x, z); if (sc >= 0) W.data[j * W.N + i] = sc ? 0 : 255; }
     if (siteMask(x, z) > 0.5) W.data[j * W.N + i] = 255;
   }
   // limpieza: un píxel de 'tierra' rodeado de agua es espuma u oleaje → agua (dos pasadas)
@@ -1885,11 +1901,11 @@ function restoreProceduralTerrain() {
 async function setSatellite(on) {
   SAT.on = on;
   if (on && !SAT.ok && !SAT.loading) {
-    SAT.loading = true; let done = 0; const FT = MOVIL ? 8 : 12, total = 100 + 64 + 36 + 36 + 36 + FT * FT;
+    SAT.loading = true; let done = 0; const FT = MOVIL ? 8 : 12, NT = MOVIL ? 8 : 12, total = NT * NT + 64 + 36 + 36 + 36 + FT * FT;
     const prog = () => { done++; if (done % 10 === 0 || done === total) toast(`Descargando foto satelital… ${Math.round(done / total * 100)} %`); };
     try {
-      SAT.levels = [await loadLevel(17, 10, prog), await loadLevel(15, 8, prog), await loadLevel(12, 6, prog), await loadLevel(10, 6, prog), await loadLevel(8, 6, prog)];
-      try { SAT.fine = await loadLevel(19, FT, prog, -60, true); } catch (e) { SAT.fine = null; }      // zoom 19: 0,27 m por píxel alrededor de las plataformas
+      SAT.levels = [await loadLevel(16, NT, prog, 0, false, true), await loadLevel(14, 8, prog, 0, false, true), await loadLevel(12, 6, prog), await loadLevel(10, 6, prog), await loadLevel(8, 6, prog)];
+      try { SAT.fine = await loadLevel(19, FT, prog, 60, true, false); matchFine(); } catch (e) { SAT.fine = null; }      // zoom 19: 0,27 m por píxel alrededor de las plataformas
       SAT.ok = true; toast('Foto satelital lista');
     } catch (e) { SAT.on = false; toast('No se pudo bajar la foto satelital (' + e.message + '). Sigue el terreno procedural.'); }
     SAT.loading = false;
@@ -2339,6 +2355,21 @@ function drawVrCaps() {
 // ================================================================ MOTORES VECTORIZABLES (gimbal)
 // Nave: los 3 Raptor de nivel del mar giran sobre su cardán; los de vacío son fijos. Booster: los 13 centrales giran, los 20 exteriores son fijos.
 const shipGim = [], boosterGim = []; let chkS = false, chkB = false;
+// Raptor del booster: el modelo original traía toberas de 3 caras. Campana con doble pared y perfil parabólico, cámara, turbobombas, colector y cañerías.
+const RAPTOR_GEO = (() => {
+  const P = [], v = (x, y) => new THREE.Vector2(x, y), add = (g, x = 0, y = 0, z = 0, rx = 0, rz = 0) => { g.rotateX(rx); g.rotateZ(rz); g.translate(x, y, z); P.push(g); };
+  const prof = []; for (let i = 0; i <= 12; i++) { const t = i / 12; prof.push(v(0.13 + 0.52 * Math.pow(1 - t, 0.62), 1.32 * t)); }      // salida 1,3 m de diámetro → garganta
+  const outer = [...prof.map(p => v(p.x + 0.025, p.y)), v(0.2, 1.42), v(0.23, 1.55), v(0.23, 1.86), v(0.28, 1.9), v(0.28, 2.0)];
+  add(new THREE.LatheGeometry([...prof].reverse(), 32)); add(new THREE.LatheGeometry(outer, 32));
+  add(new THREE.TorusGeometry(0.662, 0.022, 6, 32), 0, 0, 0, Math.PI / 2);
+  for (const y of [0.35, 0.7, 1.0]) add(new THREE.TorusGeometry(0.13 + 0.52 * Math.pow(1 - y / 1.32, 0.62) + 0.03, 0.014, 5, 28), 0, y, 0, Math.PI / 2);
+  add(new THREE.TorusGeometry(0.27, 0.06, 8, 24), 0, 1.45, 0, Math.PI / 2);                                             // colector de metano de refrigeración
+  add(new THREE.CylinderGeometry(0.2, 0.24, 0.55, 18), 0.33, 2.25, 0.05); add(new THREE.CylinderGeometry(0.17, 0.2, 0.62, 18), -0.32, 2.2, -0.08);   // turbobombas
+  add(new THREE.SphereGeometry(0.21, 14, 10), 0.33, 2.55, 0.05); add(new THREE.SphereGeometry(0.18, 14, 10), -0.32, 2.53, -0.08);
+  add(new THREE.CylinderGeometry(0.24, 0.3, 0.7, 20), 0, 2.35, 0); add(new THREE.CylinderGeometry(0.11, 0.11, 0.5, 12), 0, 2.85, 0);
+  for (const [x, z, r, h, y] of [[0.42, 0.3, 0.05, 1.1, 2.0], [-0.42, 0.22, 0.045, 1.2, 2.05], [0.1, -0.4, 0.05, 1.3, 2.1], [-0.12, 0.42, 0.035, 1.2, 2.0], [0.5, -0.12, 0.035, 0.9, 2.1]]) add(new THREE.CylinderGeometry(r, r, h, 8), x, y, z, 0.05, 0.06);
+  return mergeGeometries(P);
+})();
 function setupEngines(root, kind) {
   geoFix(root);
   root.traverse(o => {
@@ -2347,12 +2378,18 @@ function setupEngines(root, kind) {
     const n = o.name || o.parent?.name || '';
     const mesh = new THREE.Mesh(o.geometry, shipMats.engine); mesh.castShadow = true;
     let m = n.match(/^(ship|booster)_engine_(\d+)$/);
+    if (kind === 'booster') mesh.geometry = RAPTOR_GEO;
+    if (!m && kind === 'booster') {        // los 20 exteriores, fijos, a 4,2 m del eje
+      const im = new THREE.InstancedMesh(RAPTOR_GEO, shipMats.engine, 20), mt = new THREE.Matrix4(); im.castShadow = true;
+      for (let i = 0; i < 20; i++) { const a = (10 + i * 18) * DEG; im.setMatrixAt(i, mt.makeRotationY(-a).setPosition(Math.cos(a) * 4.2, 0.05, Math.sin(a) * 4.2)); }
+      im.frustumCulled = false; boosterModel.add(im); return;
+    }
     if (!m) { (kind === 'ship' ? shipModel : boosterModel).add(mesh); return; }
     const k = +m[2];
     const [x, z] = kind === 'ship' ? NOZZLES[k] : (k < 3 ? B_CENTER[k] : B_MID[k - 3]);
     const pivY = kind === 'ship' ? 3.9 : 2.8, exitY = kind === 'ship' ? 1.07 : 0.05;
     const piv = new THREE.Group(); piv.position.set(x, pivY, z); piv.rotation.order = 'XZY';
-    mesh.position.set(-x, -pivY, -z); piv.add(mesh);
+    if (kind === 'booster') { mesh.position.set(0, exitY - pivY, 0); mesh.rotation.y = k * 2.1; } else mesh.position.set(-x, -pivY, -z); piv.add(mesh);
     (kind === 'ship' ? shipModel : boosterModel).add(piv);
     const pl = (kind === 'ship' ? shipPlumes : boosterPlumes)[k];
     pl.g.parent?.remove(pl.g); pl.g.position.set(0, exitY - pivY, 0); piv.add(pl.g);      // el chorro sigue al motor

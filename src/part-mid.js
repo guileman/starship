@@ -80,10 +80,11 @@ function aimShadow(center) { // la sombra sigue la zona de interés
 aimShadow(new THREE.Vector3(-10, 0, -130));
 
 // ---------------------------------------------------------------- terreno (Boca Chica)
-const coastX = z => 1300 + 80 * Math.sin(z / 900) + 30 * Math.sin(z / 260 + 1.3);
+// línea de costa real de Boca Chica medida sobre la ortofoto del USGS (±20 m): ~530 m al este de la mesa de lanzamiento
+const coastX = z => { const u = clamp(z, -9000, 9000) / 9000; return ((-45.8 * u + 117.4) * u + 507.7) * u + 551 + 7 * Math.sin(z / 260 + 1.3); };
 // costa lejana: igual que la cercana dentro de la grilla y, afuera, con la curva del Golfo (Texas hacia el noroeste) y ondulaciones
 const coastFar = z => coastX(z) + sstep(8000, 14000, Math.abs(z)) * (-0.2 * Math.max(0, -z - 9000) + 0.1 * Math.max(0, z - 9000) + 600 * Math.sin(z / 23000) + 250 * Math.sin(z / 7100 + 2));
-const COAST_GLSL = `float coastF(float z){ float c = 1300.0 + 80.0 * sin(z / 900.0) + 30.0 * sin(z / 260.0 + 1.3);
+const COAST_GLSL = `float coastF(float z){ float u = clamp(z, -9000.0, 9000.0) / 9000.0; float c = ((-45.8 * u + 117.4) * u + 507.7) * u + 551.0 + 7.0 * sin(z / 260.0 + 1.3);
   float w = smoothstep(8000.0, 14000.0, abs(z));
   return c + w * (-0.2 * max(0.0, -z - 9000.0) + 0.1 * max(0.0, z - 9000.0) + 600.0 * sin(z / 23000.0) + 250.0 * sin(z / 7100.0 + 2.0)); }`;
 function siteMask(x, z) {

@@ -1,3 +1,4 @@
+const MOVIL = /OculusBrowser|Quest|Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);   // texturas a media resolución
 // ---------------------------------------------------------------- constantes del mundo
 const SITE = new THREE.Vector3(0, 0, -260);        // centro de la mesa de lanzamiento (OLM)
 const TOWER_X = -33.9, TOWER_HALF = 7.5, TOWER_TOP = 145.7;
@@ -55,12 +56,13 @@ const envScene = new THREE.Scene();
 // suelo para los reflejos: sin esto el acero refleja el cielo bajo el horizonte (casi negro) y la nave se ve oscura desde abajo
 const envGround = new THREE.Mesh(new THREE.CircleGeometry(40000, 48), new THREE.MeshBasicMaterial({ color: 0x7a7460 }));
 envGround.rotation.x = -Math.PI / 2; envGround.position.y = -60; envScene.add(envGround);
+const envExtra = [];               // objetos que también se reflejan (nubes)
 function rebuildEnv() {
-  envScene.add(sky);
+  envScene.add(sky, ...envExtra);
   const old = scene.environment;
   scene.environment = pmrem.fromScene(envScene, 0, 0.1, 50000).texture;
   old?.dispose();
-  scene.add(sky);
+  scene.add(sky, ...envExtra);
 }
 rebuildEnv();
 scene.environmentIntensity = 0.9;
@@ -218,13 +220,36 @@ function makeWaterNormal(size) {
   g.putImageData(im, 0, 0);
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
-// Mar del Golfo y lagunas (un solo plano de agua)
-const water = new THREE.Mesh(new THREE.PlaneGeometry(800000, 800000), new THREE.MeshStandardMaterial({
-  color: 0x316a78, roughness: 0.34, metalness: 0.0, envMapIntensity: 0.8, polygonOffset: false, normalMap: makeWaterNormal(256), normalScale: new THREE.Vector2(0.35, 0.35)
-}));
-water.material.normalMap.colorSpace = THREE.NoColorSpace;
-water.material.normalMap.repeat.set(6000, 6000); water.material.normalMap.anisotropy = 4;
-water.rotation.x = -Math.PI / 2; water.position.y = -1.2;
+const waterRip = makeWaterNormal(256); waterRip.colorSpace = THREE.NoColorSpace; waterRip.anisotropy = 4;
+// espuma repetible: R = encaje (bordes de burbujas a dos escalas), G = manchas grandes, B = grano fino
+function makeFoamTex(S) {
+  const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), im = g.createImageData(S, S), T = new Float32Array(4096); for (let k = 0; k < 4096; k++) T[k] = Math.random();
+  const h = (a, b, k) => T[(Math.imul(a, 1597) + Math.imul(b, 2971) + k * 613) & 4095];
+  const wor = (x, y, P, k) => { let d1 = 9, d2 = 9; const a0 = Math.floor(x), b0 = Math.floor(y); for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const p = ((a0 + a) % P + P) % P, q = ((b0 + b) % P + P) % P, dx = a0 + a + h(p, q, k) - x, dy = b0 + b + h(p, q, k + 1) - y, d = dx * dx + dy * dy; if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; } return Math.sqrt(d2) - Math.sqrt(d1); };
+  const vn = (x, y, P, k) => { const a = Math.floor(x), b = Math.floor(y), u = x - a, v = y - b, su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v), m = q => (q % P + P) % P; return (h(m(a), m(b), k) * (1 - su) + h(m(a + 1), m(b), k) * su) * (1 - sv) + (h(m(a), m(b + 1), k) * (1 - su) + h(m(a + 1), m(b + 1), k) * su) * sv; };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S, v = y / S, wx = (vn(u * 8, v * 8, 8, 9) - 0.5) * 0.09, wy = (vn(u * 8, v * 8, 8, 10) - 0.5) * 0.09, k = (y * S + x) * 4;
+    const l1 = 1 - sstep(0.0, 0.3, wor((u + wx) * 9, (v + wy) * 9, 9, 1)), l2 = 1 - sstep(0.0, 0.34, wor((u + wy) * 23, (v + wx) * 23, 23, 3));
+    im.data[k] = 255 * clamp(l1 * 0.62 + l2 * 0.5, 0, 1); im.data[k + 1] = 255 * (0.5 * vn(u * 4, v * 4, 4, 5) + 0.32 * vn(u * 9, v * 9, 9, 6) + 0.18 * vn(u * 21, v * 21, 21, 7)); im.data[k + 2] = 255 * vn(u * 64, v * 64, 64, 8); im.data[k + 3] = 255;
+  }
+  g.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; return t;
+}
+// Océano: malla de anillos centrada en la cámara (fina cerca, hasta 400 km). Los anillos se dibujan de afuera hacia adentro, así las olas cercanas tapan a las lejanas sin escribir profundidad.
+const OCEAN = { uT: { value: 0 }, uAmp: { value: 1 }, uLow: { value: 0 }, uFoam: { value: makeFoamTex(MOVIL ? 256 : 512) }, uSunW: { value: sunDir }, uWindK: { value: 0.4 }, uSunC: { value: new THREE.Color(1, 1, 1) } };
+const water = (() => {
+  const NR = MOVIL ? 90 : 190, NA = MOVIL ? 96 : 200, pos = [0, 0, 0], idx = []; const rad = k => { const t = k / NR; return 2.2 * NR * 0.35 * t + 400000 * Math.pow(t, 9) * 0.9996 + 260 * t * t * t; };
+  for (let k = 1; k <= NR; k++) for (let a = 0; a < NA; a++) { const r = rad(k), q = a / NA * Math.PI * 2; pos.push(Math.cos(q) * r, 0, Math.sin(q) * r); }
+  const I = (k, a) => k === 0 ? 0 : 1 + (k - 1) * NA + (a % NA);
+  for (let k = NR - 1; k >= 0; k--) for (let a = 0; a < NA; a++) { if (k > 0) idx.push(I(k, a), I(k, a + 1), I(k + 1, a)); idx.push(I(k, a + 1), I(k + 1, a + 1), I(k + 1, a)); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => i % 3 === 1 ? 1 : 0), 3)); g.setIndex(idx);
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1, metalness: 0.0, envMapIntensity: 1.0 })); m.frustumCulled = false; m.position.y = -1.2; return m;
+})();
+// ocho trenes de olas: dirección (hacia la costa, abiertos en abanico), largo de onda y altura. La misma función mueve la malla y da la normal por píxel.
+const WAVES = [[-1, 0.18, 74, 0.34], [-0.94, -0.3, 49, 0.25], [-0.98, 0.42, 31, 0.17], [-0.8, -0.62, 21, 0.11], [-0.7, 0.72, 13.5, 0.07], [-0.99, -0.12, 8.7, 0.045], [-0.55, -0.83, 5.3, 0.026], [-0.86, 0.5, 3.3, 0.016]];
+const WAVE_GLSL = `uniform float uT, uAmp, uLow, uWindK; uniform sampler2D uFoam; uniform vec3 uSunW, uSunC;
+vec3 waveSum(vec2 p, float cut, out float hgt){ vec3 s = vec3(0.0); hgt = 0.0; float a, k, f, w;
+${WAVES.map(([x, z, L, A], i) => { const n = Math.hypot(x, z), k = 2 * Math.PI / L, om = Math.sqrt(9.81 * k); return `  w = ${A.toFixed(4)} * (1.0 - smoothstep(${(L * 0.12).toFixed(2)}, ${(L * 0.4).toFixed(2)}, cut)); if (w > 0.0) { f = ${(k * x / n).toFixed(5)} * p.x + ${(k * z / n).toFixed(5)} * p.y - ${om.toFixed(4)} * uT + ${(i * 1.7).toFixed(1)} + 0.9 * sin(p.y * ${(0.0021 * (i + 2)).toFixed(4)} + p.x * ${(0.0013 * (i + 1)).toFixed(4)} + ${i}.0); a = sin(f); k = exp(a - 1.0); hgt += w * (2.0 * k - 0.73); s.xz -= w * 2.0 * k * cos(f) * vec2(${(k * x / n).toFixed(5)}, ${(k * z / n).toFixed(5)}); }`; }).join('\n')}
+  return s; }`;
 // el mar se pinta primero y sin escribir profundidad: la tierra (cercana o lejana) siempre queda encima.
 // Así, visto desde muy alto, no hay pelea de profundidad entre el mar y la tierra baja de la costa (triángulos azules que parpadean).
 water.material.depthWrite = false; water.renderOrder = -10;
@@ -241,18 +266,61 @@ water.material.depthWrite = false; water.renderOrder = -10;
   WMASK.tex = maskTex; WMASK.data = data; WMASK.orig = data.slice(); Object.assign(WMASK, { N, X0, X1, Z0, Z1 });
   maskTex.magFilter = THREE.LinearFilter; maskTex.minFilter = THREE.LinearFilter; maskTex.needsUpdate = true;
   water.material.onBeforeCompile = (sh) => {
-    sh.uniforms.uMask = { value: maskTex }; sh.uniforms.uSatOnW = WMASK.uSat;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ; uniform sampler2D uMask; uniform float uSatOnW;\n' + COAST_GLSL)
+    Object.assign(sh.uniforms, OCEAN); sh.uniforms.uMask = { value: maskTex }; sh.uniforms.uSatOnW = WMASK.uSat;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ; varying float vHg;\n' + COAST_GLSL + '\n' + WAVE_GLSL)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vWXZ = (modelMatrix * vec4(position, 1.0)).xz; vHg = 0.0;
+      { float dc = length(vWXZ - cameraPosition.xz), sea = smoothstep(-10.0, 420.0, vWXZ.x - coastF(vWXZ.y));      // en las lagunas el agua queda quieta
+        float fade = (1.0 - smoothstep(500.0, 1400.0, dc)) * sea * uAmp; if (fade > 0.001) { float hg; waveSum(vWXZ, 0.02 * dc, hg); vHg = hg; transformed.y += hg * fade; } }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWXZ; varying float vHg; uniform sampler2D uMask; uniform float uSatOnW;\n' + COAST_GLSL + '\n' + WAVE_GLSL)
       .replace('void main() {', `void main() {
   vec2 muv = vec2((vWXZ.x - (${X0}.0)) / ${X1 - X0}.0, (vWXZ.y - (${Z0}.0)) / ${Z1 - Z0}.0);
-  bool inside = muv.x > 0.0 && muv.x < 1.0 && muv.y > 0.0 && muv.y < 1.0;
+  bool inside = muv.x > 0.0 && muv.x < 1.0 && muv.y > 0.0 && muv.y < 1.0; float off = vWXZ.x - coastF(vWXZ.y);
   // el agua pasa un poco por debajo de la orilla (se pinta primero y la tierra la tapa): así no quedan huecos en el borde ni en la rompiente
-  if (inside && texture2D(uMask, muv).r > 0.97 && !(uSatOnW > 0.5 && vWXZ.x - coastF(vWXZ.y) > 20.0)) discard;
-  if (!inside && uSatOnW < 0.5 && vWXZ.x < coastF(vWXZ.y)) discard;   // con foto: el agua sigue debajo de toda la tierra lejana`)
+  if (inside && texture2D(uMask, muv).r > 0.97 && !(uSatOnW > 0.5 && off > -30.0)) discard;
+  if (!inside && uSatOnW < 0.5 && off < 0.0) discard;   // con foto: el agua sigue debajo de toda la tierra lejana
+  // --- olas por píxel: las que no entran en el píxel se apagan y pasan a ser rugosidad (sin destellos falsos a lo lejos)
+  float dcam = length(vec3(vWXZ.x, -1.2, vWXZ.y) - cameraPosition), pix = max(length(dFdx(vWXZ)), length(dFdy(vWXZ)));
+  float sea = smoothstep(-10.0, 420.0, off), hg = 0.0; vec3 wn = waveSum(vWXZ, pix, hg) * sea * uAmp;
+  vec2 wd = vec2(-0.9, 0.25) * uT;                                              // rizos del viento: tres capas del mapa de normales
+  float rf = 1.0 - smoothstep(0.35, 3.0, pix), rm = 1.0 - smoothstep(3.0, 26.0, pix);
+  vec3 r1 = texture2D(uRip, vWXZ / 6.3 + wd / 6.3 * 0.7).xyz * 2.0 - 1.0, r2 = texture2D(uRip, vec2(vWXZ.y, -vWXZ.x) / 2.1 + wd.yx / 2.1 * 0.5).xyz * 2.0 - 1.0, r3 = texture2D(uRip, (vWXZ + wd * 2.0) / 47.0).xyz * 2.0 - 1.0;
+  float rk = mix(0.35, 1.0, sea) * (0.45 + 0.9 * uWindK);
+  wn.xz -= (r1.xy * 0.16 * rf + r2.xy * 0.13 * rf * (1.0 - uLow) + r3.xy * 0.1 * rm) * rk;
+  float rough = mix(0.07, 0.34, smoothstep(0.3, 30.0, pix)) * mix(0.75, 1.0, sea);
+  // --- rompiente: trenes de espuma que avanzan hacia la playa, rompen, dejan encaje detrás y se deshacen
+  vec4 f1 = texture2D(uFoam, vWXZ / 13.0 + vec2(-0.02, 0.006) * uT), f2 = texture2D(uFoam, vWXZ.yx / 61.0 + vec2(0.004, -0.009) * uT), f3 = texture2D(uFoam, vWXZ / 331.0 + 0.0007 * uT);
+  float foam = 0.0, surfH = 0.0;
+  if (off > -25.0 && off < 420.0) {
+    float zone = smoothstep(-14.0, 10.0, off) * (1.0 - smoothstep(150.0, 300.0, off + 120.0 * (f3.g - 0.5)));
+    float bend = 20.0 * (f3.g - 0.5) + 7.0 * sin(vWXZ.y / 87.0) + 5.0 * sin(vWXZ.y / 31.0 + 1.0);
+    for (int i = 0; i < 2; i++) {                                                  // dos familias de rompientes con distinto paso
+      float LB = i == 0 ? 58.0 : 41.0, ph = (off + bend * (i == 0 ? 1.0 : -0.7)) / LB + uT * (i == 0 ? 0.075 : 0.092) + float(i) * 0.37, id = floor(ph), x = fract(ph);
+      float alive = smoothstep(0.46, 0.6, texture2D(uFoam, vec2(vWXZ.y / 520.0 + id * 0.37, id * 0.213 + float(i) * 0.5)).g + 0.14 * (1.0 - smoothstep(20.0, 120.0, off)));   // cada ola rompe por tramos
+      float front = smoothstep(0.0, 0.035, x) * exp(-x * 5.0), trail = smoothstep(0.02, 0.1, x) * exp(-x * 2.3) * smoothstep(0.35, 0.8, f1.r);
+      foam = max(foam, zone * alive * clamp(front * (0.75 + 0.6 * f1.r) * 1.5 + trail * 1.2, 0.0, 1.0));
+      surfH += zone * alive * exp(-pow((x - 0.02) * 14.0, 2.0)); wn.x += zone * alive * 0.3 * (1.0 - smoothstep(2.0, 9.0, pix)) * exp(-pow((x + 0.0) * 12.0, 2.0)); }
+    foam = max(foam, zone * 0.55 * smoothstep(0.5, 0.95, f1.r * 0.6 + f2.g * 0.7) * (1.0 - smoothstep(40.0, 190.0, off)));      // espuma residual flotando
+  }
+  // corderitos mar adentro: en las crestas y según el viento
+  { float cap = smoothstep(0.30, 0.85, hg) * smoothstep(0.62 - 0.22 * uWindK, 0.78, f2.g * 0.6 + f3.g * 0.5) * smoothstep(0.15, 0.7, uWindK);
+    foam = max(foam, sea * cap * smoothstep(0.25, 0.8, f1.r) * (1.0 - smoothstep(1.5, 14.0, pix)));
+    foam = max(foam, sea * smoothstep(0.35, 1.0, uWindK) * smoothstep(0.67, 0.82, f2.r * 0.5 + f3.g * 0.62) * 0.35 * smoothstep(1.5, 8.0, pix) * (1.0 - smoothstep(20.0, 60.0, pix))); }`)
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uRip;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-  { float off = vWXZ.x - coastF(vWXZ.y); diffuseColor.rgb = mix(vec3(0.05, 0.25, 0.17), diffuseColor.rgb, smoothstep(-200.0, 3800.0, off + 260.0 * sin(vWXZ.y / 610.0) * sin(vWXZ.x / 370.0))); }      // agua costera verdosa que se aclara hacia el azul mar adentro`);
+  { // color del agua: arena en suspensión en la orilla → verde costero → azul del Golfo; las lagunas, pardas y claras
+    float o2 = off + 420.0 * (f3.g - 0.5) + 90.0 * (f2.g - 0.5);
+    vec3 cw = mix(vec3(0.20, 0.21, 0.13), vec3(0.055, 0.17, 0.125), smoothstep(-20.0, 230.0, o2)); cw = mix(cw, vec3(0.018, 0.085, 0.092), smoothstep(200.0, 1700.0, o2)); cw = mix(cw, vec3(0.008, 0.036, 0.058), smoothstep(1500.0, 7000.0, o2));
+    cw = mix(vec3(0.10, 0.115, 0.075), cw, smoothstep(-60.0, 0.0, off));
+    vec3 V = normalize(cameraPosition - vec3(vWXZ.x, -1.2, vWXZ.y)); float back = pow(clamp(dot(normalize(-V.xz + 1e-4), normalize(uSunW.xz + 1e-4)), 0.0, 1.0), 3.0) * (1.0 - abs(V.y));
+    cw += vec3(0.03, 0.13, 0.095) * (clamp(hg, 0.0, 1.0) + surfH * 1.3) * sea * (0.25 + 1.5 * back) * uSunC;      // la cresta a contraluz deja pasar la luz
+    diffuseColor.rgb = mix(cw, vec3(0.80, 0.83, 0.82), clamp(foam, 0.0, 1.0) * 0.93); }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(rough, 0.85, clamp(foam, 0.0, 1.0));')
+      .replace('#include <normal_fragment_maps>', `{ vec3 nW = normalize(vec3(wn.x, 1.0, wn.z)); vec3 Vw = normalize(cameraPosition - vec3(vWXZ.x, -1.2, vWXZ.y));
+    nW = normalize(nW + Vw * max(0.0, 0.02 - dot(nW, Vw))); normal = normalize((viewMatrix * vec4(mix(nW, vec3(0.0, 1.0, 0.0), foam * 0.5), 0.0)).xyz); }`);
+    // el agua nunca refleja el suelo del entorno: el rayo que apunta hacia abajo se vuelve hacia el cielo
+    sh.fragmentShader = sh.fragmentShader.replace('#include <envmap_physical_pars_fragment>', THREE.ShaderChunk.envmap_physical_pars_fragment.replace('reflectVec = inverseTransformDirection( reflectVec, viewMatrix );', 'reflectVec = inverseTransformDirection( reflectVec, viewMatrix ); reflectVec.y = abs(reflectVec.y) + 0.012;'));
+    sh.uniforms.uRip = { value: waterRip };
   };
   // tierra lejana fuera de la grilla del terreno (oeste, norte y sur), para que el horizonte sea continuo
   // textura única de 160 × 160 km con el mismo patrón que el borde de la grilla (colores en lineal → se guardan como sRGB)
@@ -301,7 +369,7 @@ scene.add(water);
   }
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(ind);
   const foam = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xe8efee, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
-  scene.add(foam); WMASK.foam = foam;
+  WMASK.foam = foam; foam.visible = false;      // reemplazada por la rompiente animada del océano
 }
 
 // ---------------------------------------------------------------- matorrales (instanciados)

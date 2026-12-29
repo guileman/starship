@@ -1,4 +1,3 @@
-const MOVIL = /OculusBrowser|Quest|Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);   // texturas a media resolución
 
 // ================================================================ VEHÍCULOS
 // ---------------------------------------------------------------- texturas del casco (proyección cilíndrica, repeticiones enteras: sin costura)
@@ -699,8 +698,44 @@ function buildClouds(amount) {
     ci.rotation.x = -Math.PI / 2; ci.position.set(0, 10500, -260); ci.renderOrder = -2; scene.add(ci); CLOUDS.cirrus = ci;
   }
   CLOUDS.cirrus.visible = true;
-  updateCloudShadow();
+  updateCloudShadow(); envClouds();
 }
+// las nubes también se reflejan en el mar y en el acero
+// ---------------------------------------------------------------- pasto costero en 3D alrededor de la cámara, donde la foto muestra vegetación
+const GRASS = (() => {
+  const P = [], N = [], C = [], I = []; const nb = MOVIL ? 9 : 16;
+  for (let b = 0; b < nb; b++) { const a = b / nb * 6.283 + Math.random(), r = 0.05 * Math.random(), h = 0.32 + Math.random() * 0.36, be = 0.14 + Math.random() * 0.22, w = 0.006 + Math.random() * 0.006, k = P.length / 3, S = 3, cx = Math.cos(a), cz = Math.sin(a);
+    for (let i = 0; i <= S; i++) { const t = i / S, q = w * (1 - t * t) + 0.0008, x = cx * (r + be * t ** 1.7), z = cz * (r + be * t ** 1.7), y = h * (t - 0.35 * t ** 2.6) - 0.03; for (const s of [-1, 1]) { P.push(x - cz * q * s, y, z + cx * q * s); N.push(cx * 0.35, 0.9, cz * 0.35); const c = 0.42 + 0.75 * t; C.push(c, c, c * 0.96); } if (i < S) I.push(k + i * 2, k + i * 2 + 1, k + i * 2 + 2, k + i * 2 + 1, k + i * 2 + 3, k + i * 2 + 2); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I);
+  const n = MOVIL ? 1300 : 9000, mt = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  mt.onBeforeCompile = sh => { sh.uniforms.uT = OCEAN.uT; sh.uniforms.uWindK = OCEAN.uWindK; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT, uWindK;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ vec2 o = instanceMatrix[3].xz; float s = position.y * position.y * uWindK * 0.9; transformed.xz += s * vec2(-0.7 + sin(uT * 2.1 + o.x * 0.35 + o.y * 0.2) + 0.4 * sin(uT * 5.3 + o.x), 0.5 * sin(uT * 1.7 + o.y * 0.4)); }');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
+  const im = new THREE.InstancedMesh(g, mt, n); im.count = 0; im.frustumCulled = false; im.receiveShadow = false; scene.add(im); im.setColorAt(0, new THREE.Color(1, 1, 1));
+  return { im, n, R: MOVIL ? 26 : 62, cell: MOVIL ? 1.15 : 0.92, x: 1e9, z: 1e9, sat: null };
+})();
+const _gl = v => Math.pow(v / 255, 2.2);
+function vegAt(x, z) {            // misma regla que el sombreador; devuelve [cuánto, r, g, b]
+  const e = coastX(z) - x; if (e < 45) return null; const dx = Math.max(Math.abs(x + 165) - 270, 0), dz = Math.max(Math.abs(z - SITE.z + 62) - 112, 0); if (Math.hypot(dx, dz) < 40 || x * x + z * z < 3000 || Math.abs(z - ROAD_Z) < 9) return null;
+  const c = sampleBest(x, z); if (!c || isWaterPx(c)) return null; const m = satU.uMatch.value, r = _gl(c[0]) * m.x, g = _gl(c[1]) * m.y, b = _gl(c[2]) * m.z, L = 0.3 * r + 0.59 * g + 0.11 * b, mx = Math.max(r, g, b), sat = (mx - Math.min(r, g, b)) / Math.max(mx, 0.01), gr = (g - r) / Math.max(L, 0.02);
+  const s = (a, q, v) => { const t = clamp((v - a) / (q - a), 0, 1); return t * t * (3 - 2 * t); };
+  return [clamp(s(0.30, 0.17, L) + s(-0.10, 0.10, gr) * s(0.42, 0.26, L), 0, 1) * s(40, 95, e) * s(0.10, 0.2, sat), r, g, b];
+}
+function updateGrass() {
+  const G = GRASS, on = !!(SAT && SAT.on && SAT.ok) && satU.uDetL.value > 0.5; G.im.visible = on; if (!on) return;
+  const high = camW.y - 0.45 > 45; if (high) { G.im.visible = false; return; }
+  if (Math.hypot(camW.x - G.x, camW.z - G.z) < G.R * 0.14 && G.sat === SAT.fine) return;
+  G.x = camW.x; G.z = camW.z; G.sat = SAT.fine; const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color(), cs = G.cell, i0 = Math.floor((G.x - G.R) / cs), i1 = Math.ceil((G.x + G.R) / cs), j0 = Math.floor((G.z - G.R) / cs), j1 = Math.ceil((G.z + G.R) / cs); let n = 0;
+  for (let j = j0; j <= j1 && n < G.n; j++) for (let i = i0; i <= i1 && n < G.n; i++) {
+    const r1 = hash2(i, j), r2 = hash2(i + 71, j - 13), r3 = hash2(i - 37, j + 91), x = (i + r1) * cs, z = (j + r2) * cs, d = Math.hypot(x - G.x, z - G.z); if (d > G.R) continue;
+    const v = vegAt(x, z); if (!v || v[0] < 0.25 + 0.7 * r3) continue;
+    const f = 1 - sstep(G.R * 0.65, G.R, d), s = (0.55 + 0.9 * r3) * (0.35 + 0.65 * f) * (0.7 + 0.5 * v[0]); if (f < 0.02) continue;
+    m.compose(p.set(x, groundAt(x, z), z), q.setFromEuler(e.set(0, r1 * 6.28, 0)), sc.set(s * 1.15, s, s * 1.15)); G.im.setMatrixAt(n, m);
+    const k = satU.uGain.value * (0.85 + 0.45 * r2), dry = r1 > 0.6 ? 1.18 : 1; G.im.setColorAt(n, col.setRGB(Math.min(1.6, v[1] * k * dry), Math.min(1.6, v[2] * k * 1.04), Math.min(1.4, v[3] * k * 0.85))); n++;
+  }
+  G.im.count = n; G.im.instanceMatrix.needsUpdate = true; G.im.instanceColor.needsUpdate = true;
+}
+function envClouds() { envExtra.length = 0; if (CLOUDS.mesh && CLOUDS.mesh.parent === scene && !MOVIL) envExtra.push(CLOUDS.mesh); rebuildEnv(); }
 // sombra de las nubes sobre el terreno: textura de baja resolución (cada texel ~190 m); se rehace al cambiar nubes u hora
 const CSH = { N: 256, half: 24000, cv: null, tex: null, on: false };
 function updateCloudShadow() {
@@ -1401,7 +1436,7 @@ function setView(i) {
 }
 function groundAt(x, z) {
   if (x * x + z * z < 625) return 0.15;
-  if (SAT && SAT.on && SAT.ok) { if (siteMask(x, z) > 0.5) return 0; const sc = seaByCoast(x, z); if (sc >= 0) return sc ? -1.2 : 0.45; const c = sampleBest(x, z); return c && isWaterPx(c) ? -1.2 : 0.45; }
+  if (SAT && SAT.on && SAT.ok) { if (siteMask(x, z) > 0.5) return 0; const sc = seaByCoast(x, z); if (sc > 0) return -1.2; const c = sc < 0 ? sampleBest(x, z) : null; return c && isWaterPx(c) ? -1.2 : satLandH(x, z); }
   return Math.max(terrainH(x, z), -1.2);
 }
 
@@ -1433,7 +1468,7 @@ function setTOD(k) {
   for (const l of siteLights) l.visible = k === 'noche' || k === 'atardecer' || k === 'amanecer';      // de día no se calculan
   for (const l of siteLights) l.intensity = k === 'noche' ? 3000 : k === 'atardecer' || k === 'amanecer' ? 700 : 0;
   envGround.material.color.setHex(k === 'noche' ? 0x07080a : T.el < 10 ? 0x4a3e32 : 0x7a7460);
-  rebuildEnv();
+  OCEAN.uSunC.value.setHex(T.col).multiplyScalar(k === 'noche' ? 0.05 : T.int / 3);
   aimShadow(sun.target.position.clone());
   cloudMat.uniforms.uFog.value.setHex(T.fog);
   const lit = new THREE.Color(T.col).multiplyScalar(k === 'noche' ? 0.1 : T.el < 10 ? 1.7 : 2.6);
@@ -1442,10 +1477,11 @@ function setTOD(k) {
   CLOUDS.veilCol = (CLOUDS.veilCol || new THREE.Color()).copy(cloudMat.uniforms.uShade.value).lerp(lit, 0.6);   // color del interior de la nube: gris claro de día, naranja con sol bajo
   updateCloudShadow();
   if (CLOUDS.cirrus) CLOUDS.cirrus.material.color.copy(lit);
+  envClouds();
   refreshUI(); vrMenuDirty = true;
 }
-let windSpeed = 4, windFrom = 90;
-function setWind() { const a = windFrom * DEG; WIND.set(-Math.sin(a) * windSpeed, 0, Math.cos(a) * windSpeed); } // N = -z
+let windSpeed = 4, windFrom = 90, simOceanT = 100;
+function setWind() { const a = windFrom * DEG; WIND.set(-Math.sin(a) * windSpeed, 0, Math.cos(a) * windSpeed); OCEAN.uWindK.value = clamp(windSpeed / 12, 0.08, 1.3); OCEAN.uAmp.value = 0.65 + 0.75 * OCEAN.uWindK.value; } // N = -z
 setWind();
 let shadowsOn = true;
 
@@ -1736,7 +1772,16 @@ function samplePx(L, e, n) {
 // agua en la foto: azul/verde azulado, o muy oscura y sin dominante verde (el mar abierto en Esri suele verse casi negro)
 function isWaterPx(c) { const [r, g, b] = c, lum = (r + g + b) / 3; return ((b - r) > 12 && (g - r) > -4) || (lum < 70 && b >= r - 2 && b >= g - 8); }
 // mar abierto (1), franja de playa y rompiente (0) o decidir por color (-1)
-function seaByCoast(x, z) { if (Math.abs(z) > 9400) return -1; const d = x - coastX(z); return d > 175 ? 1 : d > -160 ? 0 : -1; }
+function seaByCoast(x, z) { if (Math.abs(z) > 9400) return -1; const d = x - coastX(z); return d > 62 ? 1 : d > -160 ? 0 : -1; }
+// relieve con foto: playa en pendiente, cordón de médanos y llanura casi plana
+function satLandH(x, z) {
+  const d = coastX(z) - x; let h = 0.45 + fbm(x * 0.02, z * 0.02, 2) * 0.18;
+  if (Math.abs(z) < 9400) {
+    if (d < 62) h = Math.max(-1.12, -1.12 + d * 0.0255);
+    else if (d < 300) { const t = (d - 62) / 238, dn = fbm(x * 0.013, z * 0.013, 3) * 0.5 + 0.5; h += Math.pow(Math.sin(t * Math.PI), 1.3) * (0.5 + 4.2 * dn * dn) + fbm(x * 0.05, z * 0.05, 2) * 0.35 * Math.sin(t * Math.PI); }
+  }
+  h = lerp(h, 0, siteMask(x, z)); const rm = 1 - sstep(9, 26, Math.abs(z - ROAD_Z)); return d > 40 ? lerp(h, 0.45, rm) : h;
+}
 function sampleBest(x, z) { const [e, n] = worldToMap(x, z); for (const L of SAT.levels) { const c = samplePx(L, e, n); if (c) return c; } return null; }
 // uniforms compartidos por el terreno y la tierra lejana
 // detalle del suelo de cerca, todo procedural y repetible sin costuras. Color: R arena fina, G matas, B grietas de barro seco, A piedras. Normales: RG del relieve fino.
@@ -1764,7 +1809,7 @@ const DET = (() => {
 })();
 const DET_GLSL = `
 vec2 gN = vec2(0.0);
-if (uDetL > 0.5) {
+if (uDetL > 0.5 && uMatOn < 0.5) {
   float gd = distance(vec3(vSatW.x, vSatY, vSatW.y), cameraPosition);
   float nearW = 1.0 - smoothstep(70.0, 380.0, gd), midW = 1.0 - smoothstep(900.0, 4500.0, gd);
   if (midW > 0.0) {
@@ -1788,7 +1833,58 @@ if (uDetL > 0.5) {
     diffuseColor.rgb = max(b, vec3(0.0));
   }
 }`;
-const satU = { uSat: { value: 0 }, uSatOrigin: { value: new THREE.Vector2() }, uSatRot: { value: 0 },
+// ---------------------------------------------------------------- materiales de suelo modelados y renderizados en Blender (assets/suelos.py)
+// 4 capas de 4 × 4 m: 0 arena, 1 matorral, 2 barro agrietado, 3 grava. Color = proporción respecto del promedio de cada material (el color final lo pone la foto) y alfa = altura; aparte, las normales.
+const MATS = { c: { value: null }, n: { value: null }, on: { value: 0 } };
+(async () => {
+  const S = MOVIL ? 512 : 1024, px = async (b64) => { const im = new Image(); im.src = 'data:image/webp;base64,' + b64; await im.decode(); const c = document.createElement('canvas'); c.width = S * 2; c.height = S * 2; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, S * 2, S * 2); return g; };
+  try {
+    const gc = await px(window.SUELO_COL_B64), gn = await px(window.SUELO_NOR_B64), C = new Uint8Array(S * S * 16), N = new Uint8Array(S * S * 16);
+    for (let k = 0; k < 4; k++) { const a = gc.getImageData((k % 2) * S, (k >> 1) * S, S, S).data, b = gn.getImageData((k % 2) * S, (k >> 1) * S, S, S).data, o = k * S * S * 4;
+      for (let i = 0; i < a.length; i += 4) { C[o + i] = a[i]; C[o + i + 1] = a[i + 1]; C[o + i + 2] = a[i + 2]; C[o + i + 3] = b[i + 2]; N[o + i] = b[i]; N[o + i + 1] = b[i + 1]; N[o + i + 3] = 255; } }
+    const mk = (d) => { const t = new THREE.DataArrayTexture(d, S, S, 4); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = MOVIL ? 2 : 8; t.needsUpdate = true; return t; };
+    MATS.c.value = mk(C); MATS.n.value = mk(N); MATS.on.value = 1;
+  } catch (e) { console.warn('materiales de suelo', e); }
+  window.SUELO_COL_B64 = window.SUELO_NOR_B64 = null;
+})();
+const MAT_PARS = `precision highp sampler2DArray; uniform sampler2DArray uMatC, uMatN; uniform float uMatOn;
+// la foto se parte en materiales: x arena, y matorral, z barro, w grava. e = metros desde la costa (positivo tierra adentro)
+vec4 soilW(vec3 b, float e, float site){ float L = dot(b, vec3(0.3, 0.59, 0.11)), mx = max(b.r, max(b.g, b.b)), sat = (mx - min(b.r, min(b.g, b.b))) / max(mx, 0.01), gr = (b.g - b.r) / max(L, 0.02);
+  float veg = clamp(smoothstep(0.30, 0.17, L) + smoothstep(-0.10, 0.10, gr) * smoothstep(0.42, 0.26, L), 0.0, 1.0) * smoothstep(40.0, 95.0, e) * smoothstep(0.10, 0.2, sat);
+  float mud = (1.0 - veg) * smoothstep(0.44, 0.33, L) * smoothstep(230.0, 420.0, e);
+  float road = smoothstep(0.16, 0.08, sat) * smoothstep(120.0, 200.0, e); vec4 w = vec4(max(0.0, 1.0 - veg - mud), veg, mud, 0.0);
+  w = mix(w, vec4(0.0, veg * 0.25, 0.0, 1.0 - veg * 0.25), max(site, road)); return w / (w.x + w.y + w.z + w.w); }
+// repetición sin dibujo reconocible: cada zona usa un corrimiento distinto del mismo parche y se funden por altura
+void soilTex(int i, vec2 uv, vec2 dx, vec2 dy, float k, out vec4 c, out vec2 n){ float l = k * 8.0, f = fract(l), a = floor(l); vec2 oa = sin(vec2(3.0, 7.0) * a) * 5.0, ob = sin(vec2(3.0, 7.0) * (a + 1.0)) * 5.0; float z = float(i);
+  vec4 c1 = textureGrad(uMatC, vec3(uv + oa, z), dx, dy), c2 = textureGrad(uMatC, vec3(uv + ob, z), dx, dy); float t = smoothstep(0.25, 0.75, f + 0.5 * (c2.a - c1.a));
+  c = mix(c1, c2, t); n = mix(textureGrad(uMatN, vec3(uv + oa, z), dx, dy).rg, textureGrad(uMatN, vec3(uv + ob, z), dx, dy).rg, t); }
+vec3 soilRatio(vec3 c){ return pow(c, vec3(2.2)) * 3.0; }`;
+const MAT_GLSL = `
+{ float gd = distance(vec3(vSatW.x, vSatY, vSatW.y), cameraPosition), e = coastF(vSatW.y) - vSatW.x;
+  float site = 1.0 - smoothstep(0.0, 45.0, length(max(abs(vSatW - vec2(-165.0, ${SITE.z}.0 - 62.0)) - vec2(270.0, 112.0), 0.0)));
+  site = max(site, 1.0 - smoothstep(30.0, 60.0, length(vSatW)));
+  vec3 b = diffuseColor.rgb, bp = uSat > 0.5 ? b / uGain : b * 0.62; vec4 w = soilW(bp, e, site);
+  vec2 uv = vSatW / 4.0, dx = dFdx(uv), dy = dFdy(uv); float k = texture2D(uDetT, vSatW / 97.0).g; float nearS = 1.0 - smoothstep(110.0, 420.0, gd);
+  vec4 mc[4]; vec2 mn[4]; float tot = 0.0; vec3 rat = vec3(0.0); vec2 nn = vec2(0.0); float hm = 0.0;
+  if (nearS > 0.0) {
+    float mxh = 0.0;
+    for (int i = 0; i < 4; i++) { mc[i] = vec4(0.0); mn[i] = vec2(0.5); if (w[i] > 0.03) { soilTex(i, uv, dx, dy, k, mc[i], mn[i]); mxh = max(mxh, w[i] + mc[i].a * 0.5); } }      // borde entre materiales según su altura: el pasto asoma sobre la arena
+    for (int i = 0; i < 4; i++) if (w[i] > 0.03) { float q = max(0.0, w[i] + mc[i].a * 0.5 - mxh + 0.22); rat += soilRatio(mc[i].rgb) * q; nn += (mn[i] * 2.0 - 1.0) * q; tot += q; }
+    rat /= max(tot, 1e-4); nn /= max(tot, 1e-4);
+    b *= mix(vec3(1.0), rat, nearS * (site > 0.5 && uFine > 0.5 ? 0.6 : 1.0)); gN = vec2(nn.x, -nn.y) * nearS * 1.1;
+  }
+  // octavas mayores del mismo material: dan detalle de 0,1 a 1 m a media distancia y manchones naturales a lo lejos
+  { int im = w.y > 0.5 ? 1 : 0; float f1 = smoothstep(18.0, 70.0, gd) * (1.0 - smoothstep(700.0, 1900.0, gd)), f2 = smoothstep(150.0, 600.0, gd) * (1.0 - smoothstep(6000.0, 14000.0, gd));
+    vec2 q = vec2(vSatW.x * 0.8 - vSatW.y * 0.6, vSatW.x * 0.6 + vSatW.y * 0.8);
+    vec3 r1 = soilRatio(texture(uMatC, vec3(q / 27.0, float(im))).rgb), r2 = soilRatio(texture(uMatC, vec3(vSatW.yx / 171.0, float(im))).rgb);
+    b *= mix(vec3(1.0), r1, f1 * (1.0 - site) * (im == 1 ? 0.55 : 0.8)) * mix(vec3(1.0), r2, f2 * (1.0 - site) * (im == 1 ? 0.3 : 0.6)); }
+  // arena mojada y lámina de agua que sube y baja en la playa
+  { float n1 = texture2D(uDetT, vSatW / 41.0).g - 0.5, run = 5.0 * sin(uT * 0.42 + vSatW.y * 0.011 + 6.0 * n1) + 2.5 * sin(uT * 0.67 + vSatW.y * 0.031), o = -e + 14.0 * n1, wet = smoothstep(-26.0, -8.0, o);
+    b *= mix(vec3(1.0), vec3(0.56, 0.55, 0.53), wet); gN *= 1.0 - 0.8 * wet;
+    float ed = o - run - 2.0, lace = texture2D(uFoam, vSatW / 7.0 + vec2(0.01 * sin(uT * 0.42), 0.0)).r; float sheet = smoothstep(-0.6, 0.6, ed);
+    b = mix(b, b * vec3(0.72, 0.8, 0.82) + uGain * 0.02, sheet * step(-60.0, -e)); b = mix(b, vec3(0.82) * (uSat > 0.5 ? 1.35 : 1.0), clamp(smoothstep(-0.5, 0.3, ed) * exp(-max(ed, 0.0) * 0.55) * (0.35 + lace) + sheet * smoothstep(0.5, 0.95, lace) * 0.55, 0.0, 0.9) * step(-60.0, -e)); }
+  diffuseColor.rgb = max(b, vec3(0.0)); }`;
+const satU = { uMatC: MATS.c, uMatN: MATS.n, uMatOn: MATS.on, uT: OCEAN.uT, uFoam: OCEAN.uFoam, uSat: { value: 0 }, uSatOrigin: { value: new THREE.Vector2() }, uSatRot: { value: 0 },
   uLf: { value: null }, uBf: { value: new THREE.Vector4(0, 1, 0, 1) }, uFine: { value: 0 }, uMatch: { value: new THREE.Vector3(1.25, 1.1, 1.0) }, uGain: { value: 3.0 }, uDetT: { value: DET.c }, uDetN: { value: DET.n }, uDetL: { value: 1 }, uCsTex: { value: null }, uCsK: { value: 0 }, uL0: { value: null }, uL1: { value: null }, uL2: { value: null }, uL3: { value: null }, uL4: { value: null }, uB0: { value: new THREE.Vector4() }, uB1: { value: new THREE.Vector4() }, uB2: { value: new THREE.Vector4() }, uB3: { value: new THREE.Vector4() }, uB4: { value: new THREE.Vector4() } };
 function patchSatMaterial(mat, extra = '', after = '', far = false) {
   mat.onBeforeCompile = (sh) => {
@@ -1798,7 +1894,7 @@ function patchSatMaterial(mat, extra = '', after = '', far = false) {
     if (far) sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSea; varying float vSea;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec2 vSatW; varying float vSatY; uniform float uSat, uSatRot; uniform vec2 uSatOrigin; uniform sampler2D uL0, uL1, uL2, uL3, uL4, uWMask, uCsTex, uDetT, uDetN${far ? '' : ', uLf'}; uniform vec4 uBf; uniform vec3 uMatch; uniform float uCsK, uDetL, uFine, uGain;
-${far ? '' : COAST_GLSL} uniform vec4 uB0, uB1, uB2, uB3, uB4;${far ? ' varying float vSea;' : ''}
+${far ? '' : COAST_GLSL + '\n' + MAT_PARS + '\nuniform float uT; uniform sampler2D uFoam;'} uniform vec4 uB0, uB1, uB2, uB3, uB4;${far ? ' varying float vSea;' : ''}
 float satW(vec2 uv){ vec2 d = min(uv, 1.0 - uv); return smoothstep(0.0, 0.08, min(d.x, d.y)); }
 vec2 satUV(vec2 en, vec4 B){ return vec2((en.x - B.x) / (B.y - B.x), (en.y - B.z) / (B.w - B.z)); }`)
       .replace('#include <map_fragment>', `${extra}
@@ -1817,15 +1913,15 @@ if (uSat > 0.5) {
   col *= mix(vec3(1.0), uMatch, satW(u1));
   ${far ? '' : `if (uFine > 0.5) { vec2 uf = satUV(en, uBf); vec4 cf = texture2D(uLf, clamp(uf, 0.0, 1.0)); col = mix(col, cf.rgb / max(cf.a, 0.01), satW(uf) * step(0.99, cf.a)
     * (1.0 - smoothstep(0.0, 70.0, length(max(abs(en - vec2(-165.0, 62.0)) - vec2(275.0, 118.0), 0.0))))); }`}   // la foto nueva solo se usa en el recinto de lanzamiento: afuera tiene bruma
-  ${far ? '' : `{ float off = vSatW.x - coastF(vSatW.y), p = smoothstep(35.0, 165.0, off);      // la rompiente de la foto se deshace en el mar simulado
+  ${far ? '' : `{ float off = vSatW.x - coastF(vSatW.y), p = smoothstep(4.0, 46.0, off);      // la rompiente de la foto se deshace en el mar simulado
     if (p > 0.0 && abs(vSatW.y) < 9300.0 && texture2D(uDetT, vSatW / 83.0).g * 0.55 + texture2D(uDetT, vSatW / 19.0).g * 0.3 + texture2D(uDetT, vSatW / 5.0).r * 0.15 < p * 0.95 + 0.02) discard; }`}
   diffuseColor.rgb = mix(diffuseColor.rgb, col * uGain, w2);
   ${after}
 }
-${far ? '' : DET_GLSL}
+${far ? '' : DET_GLSL + '\nif (uMatOn > 0.5) ' + MAT_GLSL}
 if (uCsK > 0.0) { vec2 cq = (vSatW - vec2(${0}.0, ${SITE.z}.0)) / ${2 * CSH.half}.0 + 0.5;
   if (cq.x > 0.0 && cq.x < 1.0 && cq.y > 0.0 && cq.y < 1.0) diffuseColor.rgb *= 1.0 - uCsK * texture2D(uCsTex, cq).r; }`);
-    if (!far) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (uSat > 0.5) normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);\nnormal = normalize(normal + (viewMatrix * vec4(gN.x, 0.0, gN.y, 0.0)).xyz);');
+    if (!far) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (uSat > 0.5) normal = normalize(mix((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, normal, smoothstep(0.15, 0.6, vSatY)));\nnormal = normalize(normal + (viewMatrix * vec4(gN.x, 0.0, gN.y, 0.0)).xyz);');
   };
   mat.needsUpdate = true;
 }
@@ -1868,8 +1964,7 @@ function rebuildTerrainFromSat() {
   for (let k = 0; k < n; k++) {
     const x = o.pos[k * 3], z = o.pos[k * 3 + 2];
     // agua aunque sea parcial (oleaje y espuma en la foto) → bien por debajo del mar, para que nunca quede a la misma altura que el agua
-    let h = lerp(0.45 + fbm(x * 0.02, z * 0.02, 2) * 0.15, -4.5, sstep(0.18, 0.32, a[k]));
-    h = lerp(h, 0, siteMask(x, z));
+    const h = lerp(satLandH(x, z), -4.5, sstep(0.18, 0.32, a[k]) * (1 - siteMask(x, z)));
     pos[k * 3 + 1] = h; col[k * 3] = col[k * 3 + 1] = col[k * 3 + 2] = 1;
   }
   geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true; geo.computeVertexNormals();
@@ -1904,10 +1999,10 @@ function restoreProceduralTerrain() {
 async function setSatellite(on) {
   SAT.on = on;
   if (on && !SAT.ok && !SAT.loading) {
-    SAT.loading = true; let done = 0; const FT = MOVIL ? 8 : 12, NT = MOVIL ? 8 : 12, total = NT * NT + 64 + 36 + 36 + 36 + FT * FT;
+    SAT.loading = true; let done = 0; const FT = MOVIL ? 8 : 12, NT = MOVIL ? 8 : 12, MF = MOVIL ? 6 : 12, total = NT * NT + 64 + MF * MF + 36 + 36 + FT * FT;
     const prog = () => { done++; if (done % 10 === 0 || done === total) toast(`Descargando foto satelital… ${Math.round(done / total * 100)} %`); };
     try {
-      SAT.levels = [await loadLevel(16, NT, prog, 0, false, true), await loadLevel(14, 8, prog, 0, false, true), await loadLevel(12, 6, prog), await loadLevel(10, 6, prog), await loadLevel(8, 6, prog)];
+      SAT.levels = [await loadLevel(16, NT, prog, 0, false, true), await loadLevel(14, 8, prog, 0, false, true), await loadLevel(13, MF, prog), await loadLevel(10, 6, prog), await loadLevel(8, 6, prog)];
       try { SAT.fine = await loadLevel(19, FT, prog, 60, true, false); matchFine(); } catch (e) { SAT.fine = null; }      // zoom 19: 0,27 m por píxel alrededor de las plataformas
       SAT.ok = true; toast('Foto satelital lista');
     } catch (e) { SAT.on = false; toast('No se pudo bajar la foto satelital (' + e.message + '). Sigue el terreno procedural.'); }
@@ -2670,7 +2765,7 @@ function frame() {
     }
   } else pollGamepads(dtw);
   updateAutoZoom(dtw);
-  water.material.normalMap.offset.set(tWall * 0.004, tWall * 0.0025);
+  OCEAN.uT.value = simOceanT = (simOceanT + dtw) % 7200; water.position.x = camW.x; water.position.z = camW.z; updateGrass();
   // plano cercano según la altura de la cámara: más precisión de profundidad cuando se mira desde lo alto
   {
     camera.getWorldPosition(camW);
@@ -2958,7 +3053,7 @@ setTOD('tarde');
 restart(false);
 setView(8);
 renderer.setAnimationLoop(frame);
-window.__dbg = { satU, sat: () => SAT, fx: k => { camMode = k; }, suelo: k => { sueloMode = k; applySuelo(); }, halo: () => [shipHalo.visible, +shipHalo.userData.op.toFixed(2), +shipHalo.scale.x.toFixed(1), shipHalo.userData.streak.visible, shipHalo.userData.streak.material.opacity, shipHalo.material.opacity], place: () => { vrDock = null; vrDockUntil = 0; vrMenu.visible = true; vrMenuAnchor = null; placeVrPanels(0.016); return [infoPanel, capPanel, telePanel, pipPanel, obPanel, vrMenu].map(m => m.position.toArray().map(v => +v.toFixed(2)).join(",")); }, hull: () => [hullBurnS, hullBurnB, HULL_U.sootS.value, HULL_U.sootB.value], hullBase: (sb, bb) => { HULL_SOOT.s0 = sb; HULL_SOOT.b0 = bb; resetHullWear(); }, clouds: () => ({ CLOUDS, deckMask, DECK, CSH, cloudVeil, cloudDensityAt }), views: () => VIEWS, torre: () => ({ mode: torreMode, detail: !!towerLOD.detail?.visible, basic: !!towerLOD.basic?.visible, down: torreDown, dev: DEV, tris: { basic: towerLOD.basic ? towerLOD.basic.count * 12 : 0, detail: towerLOD.detail ? towerLOD.detail.children.reduce((s, c) => s + (c.geometry.index.count / 3) * (c.count || 1), 0) : 0 } }), setTorre: k => { torreMode = k; torreDown = false; applyTorre(); }, tp: () => trailPts, spawnT: (...a) => spawnT(...a), trailP: () => { const o = []; for (let i = 0; i < TN && o.length < 4; i += 37) if (tMax[i] > 0) o.push([tPos[i*3]|0, tPos[i*3+1]|0, tPos[i*3+2]|0, +tSize[i].toFixed(1), +tAlpha[i].toFixed(2)]); return [booster.position.toArray().map(v => v|0), o, particles.visible, trailPts.visible]; }, cam: () => camera, trailN: () => [tMax.filter(x => x > 0).length, heatGlow.material.opacity, B ? B.nEng : -1, B ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0], veh: () => ({ THREE, ship, booster, env: scene.environment }), gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
+window.__dbg = { grass: () => GRASS.im.count, mats: () => MATS.on.value, OCEAN, satU, sat: () => SAT, fx: k => { camMode = k; }, suelo: k => { sueloMode = k; applySuelo(); }, halo: () => [shipHalo.visible, +shipHalo.userData.op.toFixed(2), +shipHalo.scale.x.toFixed(1), shipHalo.userData.streak.visible, shipHalo.userData.streak.material.opacity, shipHalo.material.opacity], place: () => { vrDock = null; vrDockUntil = 0; vrMenu.visible = true; vrMenuAnchor = null; placeVrPanels(0.016); return [infoPanel, capPanel, telePanel, pipPanel, obPanel, vrMenu].map(m => m.position.toArray().map(v => +v.toFixed(2)).join(",")); }, hull: () => [hullBurnS, hullBurnB, HULL_U.sootS.value, HULL_U.sootB.value], hullBase: (sb, bb) => { HULL_SOOT.s0 = sb; HULL_SOOT.b0 = bb; resetHullWear(); }, clouds: () => ({ CLOUDS, deckMask, DECK, CSH, cloudVeil, cloudDensityAt }), views: () => VIEWS, torre: () => ({ mode: torreMode, detail: !!towerLOD.detail?.visible, basic: !!towerLOD.basic?.visible, down: torreDown, dev: DEV, tris: { basic: towerLOD.basic ? towerLOD.basic.count * 12 : 0, detail: towerLOD.detail ? towerLOD.detail.children.reduce((s, c) => s + (c.geometry.index.count / 3) * (c.count || 1), 0) : 0 } }), setTorre: k => { torreMode = k; torreDown = false; applyTorre(); }, tp: () => trailPts, spawnT: (...a) => spawnT(...a), trailP: () => { const o = []; for (let i = 0; i < TN && o.length < 4; i += 37) if (tMax[i] > 0) o.push([tPos[i*3]|0, tPos[i*3+1]|0, tPos[i*3+2]|0, +tSize[i].toFixed(1), +tAlpha[i].toFixed(2)]); return [booster.position.toArray().map(v => v|0), o, particles.visible, trailPts.visible]; }, cam: () => camera, trailN: () => [tMax.filter(x => x > 0).length, heatGlow.material.opacity, B ? B.nEng : -1, B ? machOf(Math.hypot(B.vx, B.vy, B.vz), B.y) : 0], veh: () => ({ THREE, ship, booster, env: scene.environment }), gim: () => [shipGim[0] ? +shipGim[0].p.toFixed(1) : null, +S.pitch.toFixed(1), S.phase, +(S.flipT||0).toFixed(2)],
   get S() { return S; }, get B() { return B; }, setView, restart, setMission: m => { mission = m; restart(false); }, setTOD, setSpeed, setPause, toggleVrMenu, drawMenu, setPip, setOb, OB_MOUNT, caption, aimErr: () => { const k = focusVeh(), c = vehCenter(k); camera.getWorldPosition(camW); const d = c.clone().sub(camW).normalize(), f = new THREE.Vector3(); camera.getWorldDirection(f); return { k, errDeg: (Math.acos(Math.min(1, d.dot(f))) / DEG).toFixed(3), fov: camera.fov.toFixed(3), zoom: zoom.toFixed(1), follow: followMode, manual: (manualLookUntil - tWall).toFixed(1) }; }, shock: () => { triggerShock(shockS); triggerShock(shockB, booster.position.y); }, shockS, shockB, radioStart, radioStop, voiceCheck: async () => { const ks = Object.keys(window.VOICE_CLIPS); let ok = 0; for (const k of ks) { const b = await voiceBuf(k); if (b && b.duration > 1) ok++; } return ok + '/' + ks.length; }, get voicePlaying() { return !!voicePlaying; }, initAudio: () => initAudio(), audio, pendingCaps, capList, get tWall() { return tWall; }, vrMenu,
   start: m => { $('start').style.display = 'none'; mission = m; restart(false); },
   step: (t) => stepSim(t), rig, camera, scene, setZoom, telePanel, WMASK, terrain, sampleBest, isWaterPx, look: (y, p) => { followMode = 'off'; lookYaw = y; lookPitch = p; }, setSatellite, SAT,
